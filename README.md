@@ -9,7 +9,7 @@ in front instead of the clock (see below).
 
 ## Features
 
-- **Boot-up sequence**: ticks, rings and the hex core draw themselves in when the app opens.
+- **Boot-up sequence**: ticks, rings and the sigil draw themselves in when the app opens.
 - **Seconds comet**: a glowing light orbits the dial and lights up the ticks behind it.
 - **Minute ring**: 60 segments fill up through the hour. The current minute pulses.
 - **Hour ring**: 12 red plates, with the current hour glowing and a pointer that moves smoothly.
