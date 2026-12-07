@@ -1,27 +1,29 @@
 # TitanBand
 
 An animated, alien-tech style watch face for Apple Watch. It's a fan project inspired by the look of the
-bracelet in *Sym-Bionic Titan*: a dark gear-toothed bezel, a yellow energy core and red accents.
-The artwork is all original and drawn in code.
+bracelet in *Sym-Bionic Titan*: a black dial, white alien-glyph markings, and bright yellow faceted hands
+on a bullseye hub. The artwork is all original and drawn in code. The face fills the whole
+rectangular screen, and the watch's own case serves as the housing.
 
 Apple doesn't allow third-party watch faces, so TitanBand is a full-screen watchOS app that you keep
 in front instead of the clock (see below).
 
 ## Features
 
-- **Boot-up sequence**: ticks, rings and the sigil draw themselves in when the app opens.
-- **Seconds comet**: a glowing light orbits the dial and lights up the ticks behind it.
-- **Minute ring**: 60 segments fill up through the hour. The current minute pulses.
-- **Hour ring**: 12 red plates, with the current hour glowing and a pointer that moves smoothly.
-- **Radar sweep and hex grid**: a scanning beam lights up the honeycomb background.
-- **Sigil core**: an open ring inside a thin outer ring, with two compass points that push out past it. During activation the gaps widen and the points extend.
-- **Higher-fidelity details**: brushed-metal bezel with hex screw heads and status LEDs, colour-fringed time digits, faint display scanlines and a vignette.
+- **Full-screen dial**: a black dial that fills the rectangular screen, with no drawn bezel.
+- **Edge glyphs**: twelve white "alien numeral" markers, with dots between them, follow a rounded-rectangle
+  track that hugs the screen edge.
+- **Yellow blade hands**: faceted, two-tone hour and minute hands that turn around a bullseye iris hub.
+  The hub breathes slowly.
+- **Shutter wedge**: a dark radar-style wedge rotates slowly around the dial.
+- **Circuit traces**: thin yellow lines run out from the hub, with pulses of light flowing along them.
+- **Seconds orbit**: a glowing dot with a trail travels around the edge track.
+- **Boot-up sequence**: the glyphs light up one by one, then the hands extend and the traces draw in.
 - **Activation** (tap the screen, change theme, or automatically at the top of every hour):
-  the rings spin up, the bezel turns, energy arcs crackle out, shockwaves ripple out and a scan band sweeps the screen. It
-  plays a haptic.
-- **Battery power cells** under the time.
-- **Digital Crown** cycles the themes BAND (yellow and red), TEAL, AMBER and VIOLET. Your choice is remembered.
-- **Always-On**: when the wrist is down, it switches to a dim, low-power layout with no seconds.
+  white and orange beams shoot out from the hub, the hands and hub flare, the iris dilates, and a
+  yellow chase runs around the glyphs. It plays a haptic.
+- **Digital Crown** cycles the themes BAND (yellow), EMBER (orange) and NIGHT (cyan). Your choice is remembered.
+- **Always-On**: when the wrist is down, it switches to a dim layout with outlined hands, glyphs and the date only.
 
 ## Preview in a browser
 

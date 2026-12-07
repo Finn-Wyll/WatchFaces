@@ -13,14 +13,12 @@ struct FaceView: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: dimmed ? 1 : nil, paused: false)) { context in
             Canvas { ctx, size in
-                let level = WKInterfaceDevice.current().batteryLevel
                 FaceRenderer(
                     date: context.date,
                     bootStart: bootStart,
                     tapPulseStart: pulseStart,
                     theme: Theme.all[themeIndex % Theme.all.count],
-                    dimmed: dimmed,
-                    battery: level < 0 ? 1 : Double(level)
+                    dimmed: dimmed
                 ).draw(in: &ctx, size: size)
             }
         }
@@ -50,7 +48,6 @@ struct FaceView: View {
             }
         }
         .onAppear {
-            WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
             crown = Double(themeIndex)
             bootStart = Date()
         }
