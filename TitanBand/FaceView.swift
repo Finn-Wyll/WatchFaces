@@ -1,22 +1,22 @@
 import SwiftUI
 import WatchKit
 
-/// Full-screen animated face. Tap to trigger the activation sequence,
-/// turn the Digital Crown to cycle colour themes.
+/// Full-screen analogue face. Tap to charge the lume,
+/// turn the Digital Crown to change the ring finish.
 struct FaceView: View {
     @Environment(\.isLuminanceReduced) private var dimmed
     @AppStorage("themeIndex") private var themeIndex = 0
     @State private var crown: Double = 0
-    @State private var bootStart = Date()
-    @State private var pulseStart: Date?
+    @State private var wakeStart = Date()
+    @State private var tapStart: Date?
 
     var body: some View {
         TimelineView(.animation(minimumInterval: dimmed ? 1 : nil, paused: false)) { context in
             Canvas { ctx, size in
                 FaceRenderer(
                     date: context.date,
-                    bootStart: bootStart,
-                    tapPulseStart: pulseStart,
+                    wakeStart: wakeStart,
+                    tapStart: tapStart,
                     theme: Theme.all[themeIndex % Theme.all.count],
                     dimmed: dimmed
                 ).draw(in: &ctx, size: size)
@@ -27,8 +27,8 @@ struct FaceView: View {
         .persistentSystemOverlays(.hidden)
         .contentShape(Rectangle())
         .onTapGesture {
-            pulseStart = Date()
-            WKInterfaceDevice.current().play(.start)
+            tapStart = Date()
+            WKInterfaceDevice.current().play(.click)
         }
         .focusable()
         .digitalCrownRotation(
@@ -44,12 +44,11 @@ struct FaceView: View {
             let index = Int(newValue.rounded()) % Theme.all.count
             if index != themeIndex {
                 themeIndex = index
-                pulseStart = Date()
             }
         }
         .onAppear {
             crown = Double(themeIndex)
-            bootStart = Date()
+            wakeStart = Date()
         }
     }
 }
