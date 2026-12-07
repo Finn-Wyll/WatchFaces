@@ -1,0 +1,22 @@
+name: TitanBand
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    watchOS: "10.0"
+targets:
+  TitanBand:
+    type: application
+    platform: watchOS
+    sources:
+      - TitanBand
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.titanband
+        PRODUCT_NAME: TitanBand
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: TitanBand
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKWatchOnly: YES
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
