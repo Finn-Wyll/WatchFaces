@@ -1,298 +1,311 @@
 import SwiftUI
 
-/// Draws one frame of a realistic analogue face: anodised chapter ring with
-/// printed markers, recessed black dial, lacquered hands with cast shadows,
-/// domed hub and a faint crystal reflection. Light comes from the top left.
+/// Draws one frame of the face: a smoked-glass ring with emissive light markers
+/// around a deep black dial, a glowing energy core and floating light-shard hands.
+/// Proportions follow the reference: the dial is about 62% of the ring's diameter.
 struct FaceRenderer {
     let date: Date
     /// When the face appeared: the hands spring from 12 to the current time.
     let wakeStart: Date
-    /// Last tap: the lacquer and markers "charge" with a soft lume glow.
+    /// Last tap: fires the activation (beams, flare, wavefront).
     let tapStart: Date?
     let theme: Theme
     let dimmed: Bool
 
+    private static let particles: [(r: Double, a: Double, v: Double, s: Double, o: Double)] = (0..<46).map { i in
+        (0.14 + rnd(i) * 0.8, rnd(i + 99) * 360, (rnd(i + 7) - 0.5) * 6, 0.4 + rnd(i + 3) * 0.8, 0.1 + rnd(i + 5) * 0.35)
+    }
+
     func draw(in ctx: inout GraphicsContext, size: CGSize) {
         let c = CGPoint(x: size.width / 2, y: size.height / 2)
         let R = min(size.width, size.height) / 2 - 1
-        let dialR = R * 0.62  // thick ring, as on the reference
+        let dialR = R * 0.62
+        let t = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
 
-        let comps = Calendar.current.dateComponents([.hour, .minute, .second, .nanosecond, .day], from: date)
-        let minute = Double(comps.minute ?? 0)
+        let comps = Calendar.current.dateComponents([.hour, .minute, .second, .nanosecond, .weekday, .day], from: date)
+        let hour24 = comps.hour ?? 0
+        let minute = comps.minute ?? 0
         let sec = Double(comps.second ?? 0) + Double(comps.nanosecond ?? 0) / 1e9
-        let hour = Double((comps.hour ?? 0) % 12)
 
-        // Hands set themselves with a gently under-damped spring (damping 0.8, response 0.6 s).
-        let s = dimmed ? 0 : springRemaining(date.timeIntervalSince(wakeStart), response: 0.6, damping: 0.8)
-        let hourA = (hour + minute / 60 + sec / 3600) * 30 * (1 - s)
-        let minA = (minute + sec / 60) * 6 * (1 - s)
-        let secA = sec * 6 * (1 - s)
-        let lume = dimmed ? 0 : lumeLevel(minute: Int(minute), sec: sec)
+        let s = dimmed ? 0 : springRemaining(date.timeIntervalSince(wakeStart), response: 0.7, damping: 0.82)
+        let hourA = (Double(hour24 % 12) + Double(minute) / 60 + sec / 3600) * 30 * (1 - s) - 90
+        let minA = (Double(minute) + sec / 60) * 6 * (1 - s) - 90
+        let secA = sec * 6 - 90
+        let act = dimmed ? nil : activation(minute: minute, sec: sec)
+        let flash = act.map { $0 < 0.08 ? $0 / 0.08 : exp(-($0 - 0.08) * 4) } ?? 0
 
         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
-        drawDial(&ctx, c: c, r: dialR, R: R)
-        drawDateWindow(&ctx, c: c, R: R, dialR: dialR, day: comps.day ?? 1)
-        drawRing(&ctx, c: c, R: R, inner: dialR, lume: lume)
+        drawRing(&ctx, c: c, R: R, dialR: dialR, t: t, act: act)
+        drawDial(&ctx, c: c, R: R, dialR: dialR, t: t, secA: secA)
+        drawReadouts(&ctx, c: c, R: R, dialR: dialR, hour: hour24, minute: minute,
+                     weekday: comps.weekday ?? 1, day: comps.day ?? 1)
+        if let p = act { drawActivation(&ctx, c: c, R: R, dialR: dialR, p: p, flash: flash) }
+        drawShard(&ctx, c: c, angle: hourA, from: R * 0.13, to: R * 0.4, width: R * 0.055, flash: flash)
+        drawShard(&ctx, c: c, angle: minA, from: R * 0.13, to: R * 0.57, width: R * 0.038, flash: flash)
+        drawCore(&ctx, c: c, R: R, t: t, flash: flash)
+    }
 
-        drawHand(&ctx, c: c, angle: hourA, blade: bladePath(length: R * 0.4, width: R * 0.075, tail: R * 0.1), lift: 1.6, lume: lume)
-        drawHand(&ctx, c: c, angle: minA, blade: bladePath(length: R * 0.56, width: R * 0.055, tail: R * 0.12), lift: 2.4, lume: lume)
-        if !dimmed { drawSecondsHand(&ctx, c: c, angle: secA, R: R) }
-        drawHub(&ctx, c: c, R: R, lume: lume)
-        if !dimmed { drawCrystal(&ctx, c: c, R: R) }
+    // MARK: - Ring
+
+    private func drawRing(_ ctx: inout GraphicsContext, c: CGPoint, R: CGFloat, dialR: CGFloat, t: Double, act: Double?) {
+        var ring = Path(ellipseIn: square(c, R))
+        ring.addEllipse(in: square(c, dialR))
+        let eo = FillStyle(eoFill: true)
+
+        if !dimmed {
+            // Smoked glass, darkest mid-way through its thickness
+            ctx.fill(ring, with: .radialGradient(
+                Gradient(stops: [.init(color: theme.glass, location: 0),
+                                 .init(color: Color(hex: 0x05050A), location: 0.55),
+                                 .init(color: theme.glass, location: 1)]),
+                center: c, startRadius: dialR, endRadius: R), style: eo)
+            // Faint refraction sheen drifting through the glass
+            ctx.fill(ring, with: .conicGradient(
+                Gradient(stops: [.init(color: .clear, location: 0),
+                                 .init(color: .white.opacity(0.045), location: 0.12),
+                                 .init(color: .clear, location: 0.25),
+                                 .init(color: .clear, location: 0.62),
+                                 .init(color: theme.trim.opacity(0.035), location: 0.7),
+                                 .init(color: .clear, location: 0.8),
+                                 .init(color: .clear, location: 1)]),
+                center: c, angle: .degrees(t * 4)), style: eo)
+        }
+
+        // Hairlines and micro ticks
+        ctx.stroke(Path(ellipseIn: square(c, R - 0.5)), with: .color(theme.trim.opacity(dimmed ? 0.15 : 0.28)), lineWidth: 0.5)
+        var micro = Path()
+        for i in 0..<120 {
+            let a = Double(i) * 3
+            micro.move(to: pt(c, R * 0.955, a))
+            micro.addLine(to: pt(c, R * (i % 5 == 0 ? 0.99 : 0.975), a))
+        }
+        ctx.stroke(micro, with: .color(.white.opacity(dimmed ? 0.12 : 0.22)), lineWidth: 0.4)
+        ctx.stroke(Path(ellipseIn: square(c, R * 0.9)), with: .color(.white.opacity(dimmed ? 0.05 : 0.08)), lineWidth: 0.4)
+
+        // Sixteen emissive markers; a scanner light passes under the glass every 8 s
+        let scan = (t * 45).truncatingRemainder(dividingBy: 360) - 90
+        for i in 0..<16 {
+            let a = -90 + Double(i) * 22.5
+            var d = (scan - a).truncatingRemainder(dividingBy: 360)
+            if d < 0 { d += 360 }
+            d = min(d, 360 - d)
+            var level = dimmed ? 0.35 : 0.62 + 0.38 * max(0, 1 - d / 25)
+            if let p = act {
+                let k = p * 2.2 * 16
+                level = min(1, level + 0.8 * max(0, 1 - abs(k - Double(i)) / 2.5))
+            }
+            let major = i % 4 == 0
+            var bar = Path()
+            bar.move(to: pt(c, R * (major ? 0.7 : 0.73), a))
+            bar.addLine(to: pt(c, R * (major ? 0.87 : 0.84), a))
+            let style = StrokeStyle(lineWidth: major ? 2.2 : 1.5, lineCap: .round)
+            emit(ctx) { $0.stroke(bar, with: .color(.white.opacity(level)), style: style) }
+
+            let dot = pt(c, R * 0.785, a + 11.25)
+            ctx.fill(Path(ellipseIn: CGRect(x: dot.x - 0.8, y: dot.y - 0.8, width: 1.6, height: 1.6)),
+                     with: .color(.white.opacity(dimmed ? 0.2 : 0.32)))
+        }
+        if !dimmed {
+            let glint = arc(c, R * 0.9, scan - 6, scan + 6)
+            emit(ctx, blurs: [(3, 0.6)]) {
+                $0.stroke(glint, with: .color(theme.trim.opacity(0.35)), style: StrokeStyle(lineWidth: 0.8, lineCap: .round))
+            }
+        }
+        // Bright inner edge where the dial falls away
+        let edge = Path(ellipseIn: square(c, dialR))
+        emit(ctx, blurs: [(2, 0.5)]) { $0.stroke(edge, with: .color(theme.trim.opacity(dimmed ? 0.25 : 0.55)), lineWidth: 0.7) }
     }
 
     // MARK: - Dial
 
-    private func drawDial(_ ctx: inout GraphicsContext, c: CGPoint, r: CGFloat, R: CGFloat) {
-        let dial = Path(ellipseIn: square(c, r))
-        if dimmed {
-            ctx.fill(dial, with: .color(.black))
-        } else {
-            ctx.fill(dial, with: .radialGradient(Gradient(colors: [Color(hex: 0x14121B), Color(hex: 0x050407)]),
-                                                 center: c, startRadius: 0, endRadius: r))
-            // Fine sunburst finish
-            var rays = Path()
-            for i in 0..<180 {
-                let a = Double(i) * 2
-                rays.move(to: pt(c, r * 0.14, a))
-                rays.addLine(to: pt(c, r * 0.9, a))
-            }
-            ctx.stroke(rays, with: .color(Color.white.opacity(0.018)), lineWidth: 0.5)
-            // Recess: the raised ring casts a shadow onto the top-left of the dial
+    private func drawDial(_ ctx: inout GraphicsContext, c: CGPoint, R: CGFloat, dialR: CGFloat, t: Double, secA: Double) {
+        let dial = Path(ellipseIn: square(c, dialR))
+        if !dimmed {
             ctx.fill(dial, with: .radialGradient(
-                Gradient(stops: [.init(color: .clear, location: 0.8), .init(color: .black.opacity(0.85), location: 1)]),
-                center: CGPoint(x: c.x + R * 0.05, y: c.y + R * 0.07), startRadius: 0, endRadius: r * 1.06))
+                Gradient(stops: [.init(color: theme.core.opacity(0.07), location: 0),
+                                 .init(color: .clear, location: 0.5),
+                                 .init(color: .black.opacity(0.6), location: 1)]),
+                center: c, startRadius: 0, endRadius: dialR))
+            for k in [0.3, 0.5, 0.72] {
+                ctx.stroke(Path(ellipseIn: square(c, dialR * k)), with: .color(.white.opacity(0.04)), lineWidth: 0.4)
+            }
+            var grid = Path()
+            for i in 0..<12 {
+                grid.move(to: pt(c, dialR * 0.2, Double(i) * 30))
+                grid.addLine(to: pt(c, dialR * 0.86, Double(i) * 30))
+            }
+            ctx.stroke(grid, with: .color(.white.opacity(0.035)), lineWidth: 0.4)
+
+            // Particles drifting at different depths
+            var field = ctx
+            field.clip(to: Path(ellipseIn: square(c, dialR - 1)))
+            for q in Self.particles {
+                let p = pt(c, dialR * q.r, q.a + t * q.v)
+                let r = q.s * 0.6
+                field.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)),
+                           with: .color(theme.hot.opacity(q.o * (0.6 + 0.4 * sin(t * 0.7 + q.a)))))
+            }
         }
-        // Printed minute track
+
         var track = Path()
         for i in 0..<60 {
-            let a = -90 + Double(i) * 6
-            let inner = i % 5 == 0 ? r * 0.9 : r * 0.935
-            track.move(to: pt(c, inner, a))
-            track.addLine(to: pt(c, r * 0.965, a))
+            let a = Double(i) * 6
+            track.move(to: pt(c, dialR * (i % 5 == 0 ? 0.89 : 0.93), a))
+            track.addLine(to: pt(c, dialR * 0.96, a))
         }
-        ctx.stroke(track, with: .color(Color.white.opacity(dimmed ? 0.2 : 0.38)), lineWidth: 0.6)
+        ctx.stroke(track, with: .color(.white.opacity(dimmed ? 0.18 : 0.3)), lineWidth: 0.45)
+
+        // Seconds bead running along the inner edge
+        guard !dimmed else { return }
+        for k in 0..<10 {
+            ctx.stroke(arc(c, dialR, secA - Double(k + 1) * 2.5, secA - Double(k) * 2.5),
+                       with: .color(theme.hot.opacity(0.5 * (1 - Double(k) / 10))),
+                       style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
+        }
+        let b = pt(c, dialR, secA)
+        let bead = Path(ellipseIn: CGRect(x: b.x - 1.5, y: b.y - 1.5, width: 3, height: 3))
+        emit(ctx, blurs: [(3, 1), (7, 0.6)]) { $0.fill(bead, with: .color(theme.hot)) }
     }
 
-    private func drawDateWindow(_ ctx: inout GraphicsContext, c: CGPoint, R: CGFloat, dialR: CGFloat, day: Int) {
-        let w = R * 0.15, h = R * 0.105
-        let rect = CGRect(x: c.x + dialR * 0.64 - w / 2, y: c.y - h / 2, width: w, height: h)
-        let frame = Path(roundedRect: rect, cornerRadius: h * 0.18)
-        ctx.fill(frame, with: .color(dimmed ? Color(hex: 0x2A2830) : Color(hex: 0xE8E6EE)))
-        if !dimmed {
-            // Inner shadow along the top edge: the disc sits below the dial
-            ctx.fill(frame, with: .linearGradient(
-                Gradient(colors: [.black.opacity(0.45), .clear]),
-                startPoint: CGPoint(x: rect.midX, y: rect.minY), endPoint: CGPoint(x: rect.midX, y: rect.minY + h * 0.35)))
-            ctx.stroke(frame, with: .color(theme.ringShade), lineWidth: 1.2)
-        }
-        ctx.draw(Text("\(day)")
-                    .font(.system(size: h * 0.72, weight: .semibold, design: .default).monospacedDigit())
-                    .foregroundColor(dimmed ? .white.opacity(0.5) : Color(hex: 0x16141C)),
-                 at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
+    private func drawReadouts(_ ctx: inout GraphicsContext, c: CGPoint, R: CGFloat, dialR: CGFloat,
+                              hour: Int, minute: Int, weekday: Int, day: Int) {
+        ctx.draw(Text(String(format: "%02d:%02d", hour, minute))
+                    .font(.system(size: R * 0.085, weight: .light, design: .monospaced))
+                    .foregroundColor(.white.opacity(dimmed ? 0.45 : 0.7)),
+                 at: CGPoint(x: c.x, y: c.y + dialR * 0.55), anchor: .center)
+        guard !dimmed else { return }
+        let days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
+        ctx.draw(Text("\(days[(weekday - 1) % 7]) \(String(format: "%02d", day))")
+                    .font(.system(size: R * 0.055, weight: .regular, design: .monospaced))
+                    .foregroundColor(theme.core.opacity(0.75)),
+                 at: CGPoint(x: c.x, y: c.y - dialR * 0.55), anchor: .center)
     }
 
-    // MARK: - Chapter ring
+    // MARK: - Activation
 
-    private func drawRing(_ ctx: inout GraphicsContext, c: CGPoint, R: CGFloat, inner: CGFloat, lume: Double) {
-        var ring = Path(ellipseIn: square(c, R))
-        ring.addEllipse(in: square(c, inner))
-        let eo = FillStyle(eoFill: true)
-
-        if dimmed {
-            ctx.fill(ring, with: .color(theme.ringShade.opacity(0.6)), style: eo)
-        } else {
-            // Circular-brushed metal: two broad sheens opposite each other
-            ctx.fill(ring, with: .conicGradient(
-                Gradient(colors: [theme.ring, theme.ringLight, theme.ring, theme.ringShade,
-                                  theme.ring, theme.ringLight, theme.ring, theme.ringShade, theme.ring]),
-                center: c, angle: .degrees(-45)), style: eo)
-            // Brushing grain
-            for i in 0..<20 {
-                let r = inner + (R - inner) * CGFloat(i) / 20
-                ctx.stroke(Path(ellipseIn: square(c, r)),
-                           with: .color(Color.white.opacity(0.012 + rnd(i) * 0.025)), lineWidth: 0.5)
-            }
-            // Bevels: outer edge lit top-left, inner step lit bottom-right
-            let tl = CGPoint(x: c.x - R, y: c.y - R), br = CGPoint(x: c.x + R, y: c.y + R)
-            ctx.stroke(Path(ellipseIn: square(c, R - 0.5)), with: .linearGradient(
-                Gradient(colors: [.white.opacity(0.4), .black.opacity(0.5)]), startPoint: tl, endPoint: br), lineWidth: 1)
-            ctx.stroke(Path(ellipseIn: square(c, inner + 0.6)), with: .linearGradient(
-                Gradient(colors: [.black.opacity(0.7), .white.opacity(0.3)]), startPoint: tl, endPoint: br), lineWidth: 1.2)
-        }
-
-        // Printed markers
-        let markers = markerPath(c: c, R: R, inner: inner)
-        if dimmed {
-            ctx.fill(markers, with: .color(Color.white.opacity(0.5)))
-        } else {
-            var printed = ctx
-            printed.addFilter(.shadow(color: .black.opacity(0.5), radius: 0.4, x: 0.4, y: 0.6))
-            printed.fill(markers, with: .color(Color(hex: 0xEEECF3)))
-            if lume > 0 {
-                var glow = ctx
-                glow.blendMode = .plusLighter
-                glow.addFilter(.blur(radius: 3))
-                glow.fill(markers, with: .color(Color(hex: 0xF6F1DC).opacity(0.55 * lume)))
+    private func drawActivation(_ ctx: inout GraphicsContext, c: CGPoint, R: CGFloat, dialR: CGFloat, p: Double, flash: Double) {
+        let reach = R * 2.2 * easeOut(min(1, p * 3.5))
+        let fade = pow(1 - p, 1.5)
+        let beams: [(Double, Color, CGFloat)] = [(-62, .white, 0.8), (-20, theme.warm, 1.6), (28, .white, 0.6),
+                                                  (121, .white, 0.9), (207, theme.warm, 1.3)]
+        for (a, col, w) in beams {
+            let end = pt(c, reach, a - 90)
+            var line = Path()
+            line.move(to: c)
+            line.addLine(to: end)
+            let shade = GraphicsContext.Shading.linearGradient(
+                Gradient(colors: [col.opacity(fade), col.opacity(0)]), startPoint: c, endPoint: end)
+            emit(ctx, blurs: [(2, 0.8), (6, 0.5)]) {
+                $0.stroke(line, with: shade, style: StrokeStyle(lineWidth: w, lineCap: .round))
             }
         }
+        // Anamorphic lens flare
+        var flare = Path()
+        flare.move(to: CGPoint(x: c.x - R * 1.1, y: c.y))
+        flare.addLine(to: CGPoint(x: c.x + R * 1.1, y: c.y))
+        let flareShade = GraphicsContext.Shading.linearGradient(
+            Gradient(colors: [theme.warm.opacity(0), theme.hot.opacity(0.8 * flash), theme.warm.opacity(0)]),
+            startPoint: CGPoint(x: c.x - R, y: c.y), endPoint: CGPoint(x: c.x + R, y: c.y))
+        emit(ctx, blurs: [(3, 0.8)]) { $0.stroke(flare, with: flareShade, lineWidth: 1) }
+
+        // Wavefront with chromatic fringes
+        let wr = dialR * 0.2 + CGFloat(easeOut(p)) * R * 1.1
+        let wa = (1 - p) * 0.7
+        var light = ctx
+        light.blendMode = .plusLighter
+        light.stroke(Path(ellipseIn: square(CGPoint(x: c.x - 0.8, y: c.y), wr)),
+                     with: .color(Color(red: 1, green: 0.24, blue: 0.24).opacity(wa * 0.6)), lineWidth: 0.8)
+        light.stroke(Path(ellipseIn: square(CGPoint(x: c.x + 0.8, y: c.y), wr)),
+                     with: .color(Color(red: 0.24, green: 0.63, blue: 1).opacity(wa * 0.6)), lineWidth: 0.8)
+        light.stroke(Path(ellipseIn: square(c, wr)), with: .color(.white.opacity(wa)), lineWidth: 0.7)
     }
 
-    /// Sixteen evenly spaced printed blocks, each a long bar with a short
-    /// companion bar (doubled at 12), with a small dot between each pair.
-    private func markerPath(c: CGPoint, R: CGFloat, inner: CGFloat) -> Path {
-        var p = Path()
-        let mid = (R + inner) / 2
-        let len = (R - inner) * 0.42
-        let count = 16
-        for i in 0..<(count * 2) {
-            let a = -90 + Double(i) * 360 / Double(count * 2)
-            var local = Path()
-            if i % 2 == 0 {
-                let n = i / 2
-                let w = R * 0.03
-                if n == 0 {
-                    local.addRect(CGRect(x: -w * 1.4, y: -len / 2, width: w, height: len))
-                    local.addRect(CGRect(x: w * 0.4, y: -len / 2, width: w, height: len))
-                } else {
-                    local.addRect(CGRect(x: -w / 2, y: -len / 2, width: w, height: len))
-                    // Short companion bar on alternating sides gives a glyph-like rhythm
-                    let x = n % 2 == 0 ? w * 0.8 : -w * 1.3
-                    local.addRect(CGRect(x: x, y: -len / 2, width: w * 0.5, height: len * 0.5))
-                }
-            } else {
-                let d = R * 0.022
-                local.addRect(CGRect(x: -d / 2, y: -d / 2, width: d, height: d))
-            }
-            let o = pt(c, mid, a)
-            let t = CGAffineTransform(translationX: o.x, y: o.y).rotated(by: (a + 90) * .pi / 180)
-            p.addPath(local.applying(t))
-        }
-        return p
-    }
+    // MARK: - Hands and core
 
-    // MARK: - Hands
+    /// A hand as a floating, tapered shard of light that starts clear of the core.
+    private func drawShard(_ ctx: inout GraphicsContext, c: CGPoint, angle: Double,
+                           from: CGFloat, to: CGFloat, width w: CGFloat, flash: Double) {
+        let a = angle * .pi / 180
+        let nx = CGFloat(-sin(a)), ny = CGFloat(cos(a))
+        let b = pt(c, from, angle), tip = pt(c, to, angle)
+        var shard = Path()
+        shard.move(to: CGPoint(x: b.x + nx * w / 2, y: b.y + ny * w / 2))
+        shard.addLine(to: tip)
+        shard.addLine(to: CGPoint(x: b.x - nx * w / 2, y: b.y - ny * w / 2))
+        shard.closeSubpath()
 
-    private struct Blade {
-        let left: Path
-        let right: Path
-        let outline: Path
-        let length: CGFloat
-        let tail: CGFloat
-    }
-
-    /// A sword-shaped blade pointing up (-y), widest near the tip, with a short tail.
-    private func bladePath(length L: CGFloat, width w: CGFloat, tail: CGFloat) -> Blade {
-        let tip = CGPoint(x: 0, y: -L)
-        let shoulderY = -L * 0.8
-        var left = Path()
-        left.move(to: tip)
-        left.addLine(to: CGPoint(x: -w / 2, y: shoulderY))
-        left.addLine(to: CGPoint(x: -w * 0.32, y: tail))
-        left.addLine(to: CGPoint(x: 0, y: tail))
-        left.closeSubpath()
-        var right = Path()
-        right.move(to: tip)
-        right.addLine(to: CGPoint(x: w / 2, y: shoulderY))
-        right.addLine(to: CGPoint(x: w * 0.32, y: tail))
-        right.addLine(to: CGPoint(x: 0, y: tail))
-        right.closeSubpath()
-        var outline = Path()
-        outline.move(to: tip)
-        outline.addLine(to: CGPoint(x: w / 2, y: shoulderY))
-        outline.addLine(to: CGPoint(x: w * 0.32, y: tail))
-        outline.addLine(to: CGPoint(x: -w * 0.32, y: tail))
-        outline.addLine(to: CGPoint(x: -w / 2, y: shoulderY))
-        outline.closeSubpath()
-        return Blade(left: left, right: right, outline: outline, length: L, tail: tail)
-    }
-
-    private func drawHand(_ ctx: inout GraphicsContext, c: CGPoint, angle: Double,
-                          blade: Blade, lift: CGFloat, lume: Double) {
-        let t = CGAffineTransform(translationX: c.x, y: c.y).rotated(by: angle * .pi / 180)
-        let outline = blade.outline.applying(t)
         if dimmed {
-            ctx.fill(outline, with: .color(theme.primaryShade.opacity(0.55)))
+            ctx.stroke(shard, with: .color(theme.core.opacity(0.55)), lineWidth: 0.8)
             return
         }
-        // Cast shadow: higher hands throw longer, softer shadows
-        var shadow = ctx
-        shadow.addFilter(.shadow(color: .black.opacity(0.7), radius: lift, x: lift * 0.6, y: lift))
-        shadow.fill(outline, with: .color(theme.primaryShade))
-        // Two lacquered facets with a light ridge between them
-        ctx.fill(blade.left.applying(t), with: .color(theme.primary))
-        ctx.fill(blade.right.applying(t), with: .color(theme.primaryShade))
-        var ridge = Path()
-        ridge.move(to: CGPoint(x: 0, y: -blade.length))
-        ridge.addLine(to: CGPoint(x: 0, y: blade.tail))
-        ctx.stroke(ridge.applying(t), with: .color(theme.primaryEdge.opacity(0.7)), lineWidth: 0.5)
-        if lume > 0 {
-            var glow = ctx
-            glow.blendMode = .plusLighter
-            glow.addFilter(.blur(radius: 4))
-            glow.fill(outline, with: .color(theme.primary.opacity(0.6 * lume)))
-        }
+        let fill = GraphicsContext.Shading.linearGradient(
+            Gradient(stops: [.init(color: theme.core.opacity(0.55), location: 0),
+                             .init(color: theme.core, location: 0.7),
+                             .init(color: theme.hot, location: 1)]),
+            startPoint: b, endPoint: tip)
+        emit(ctx, blurs: [(2, 0.9), (7, 0.55 + flash * 0.6)]) { $0.fill(shard, with: fill) }
+        var spine = Path()
+        spine.move(to: b)
+        spine.addLine(to: tip)
+        ctx.stroke(spine, with: .color(theme.hot.opacity(0.85)), lineWidth: 0.5)
     }
 
-    private func drawSecondsHand(_ ctx: inout GraphicsContext, c: CGPoint, angle: Double, R: CGFloat) {
-        let t = CGAffineTransform(translationX: c.x, y: c.y).rotated(by: angle * .pi / 180)
-        var needle = Path()
-        needle.addRoundedRect(in: CGRect(x: -0.6, y: -R * 0.6, width: 1.2, height: R * 0.76),
-                              cornerSize: CGSize(width: 0.6, height: 0.6))
-        needle.addEllipse(in: CGRect(x: -R * 0.028, y: R * 0.08, width: R * 0.056, height: R * 0.056))
-        var shadow = ctx
-        shadow.addFilter(.shadow(color: .black.opacity(0.6), radius: 2.5, x: 2, y: 3))
-        shadow.fill(needle.applying(t), with: .color(Color(hex: 0xD9D7E0)))
-        var tip = Path()
-        tip.addRect(CGRect(x: -0.6, y: -R * 0.6, width: 1.2, height: R * 0.08))
-        ctx.fill(tip.applying(t), with: .color(theme.primary))
-    }
-
-    private func drawHub(_ ctx: inout GraphicsContext, c: CGPoint, R: CGFloat, lume: Double) {
-        let tl = CGPoint(x: c.x - R * 0.1, y: c.y - R * 0.1), br = CGPoint(x: c.x + R * 0.1, y: c.y + R * 0.1)
+    private func drawCore(_ ctx: inout GraphicsContext, c: CGPoint, R: CGFloat, t: Double, flash: Double) {
         if dimmed {
-            ctx.fill(Path(ellipseIn: square(c, R * 0.06)), with: .color(theme.primaryShade.opacity(0.55)))
-            ctx.fill(Path(ellipseIn: square(c, R * 0.025)), with: .color(.black))
+            ctx.stroke(Path(ellipseIn: square(c, R * 0.07)), with: .color(theme.core.opacity(0.5)), lineWidth: 0.8)
+            ctx.fill(Path(ellipseIn: square(c, R * 0.025)), with: .color(theme.core.opacity(0.5)))
             return
         }
-        // Metal collar
-        var shadow = ctx
-        shadow.addFilter(.shadow(color: .black.opacity(0.7), radius: 3, x: 2, y: 3))
-        shadow.fill(Path(ellipseIn: square(c, R * 0.085)), with: .linearGradient(
-            Gradient(colors: [theme.ringLight, theme.ringShade]), startPoint: tl, endPoint: br))
-        // Lacquer ring, black gap and a polished domed cap
-        ctx.fill(Path(ellipseIn: square(c, R * 0.064)), with: .linearGradient(
-            Gradient(colors: [theme.primaryEdge, theme.primary, theme.primaryShade]), startPoint: tl, endPoint: br))
-        ctx.fill(Path(ellipseIn: square(c, R * 0.042)), with: .color(Color(hex: 0x0A090D)))
-        ctx.fill(Path(ellipseIn: square(c, R * 0.024)), with: .radialGradient(
-            Gradient(colors: [.white, Color(hex: 0x9A98A3), Color(hex: 0x3A3842)]),
-            center: CGPoint(x: c.x - R * 0.008, y: c.y - R * 0.008), startRadius: 0, endRadius: R * 0.03))
-        if lume > 0 {
-            var glow = ctx
-            glow.blendMode = .plusLighter
-            glow.addFilter(.blur(radius: 5))
-            glow.fill(Path(ellipseIn: square(c, R * 0.07)), with: .color(theme.primary.opacity(0.5 * lume)))
+        let pulse = 0.5 + 0.5 * sin(t * 1.6)
+        var light = ctx
+        light.blendMode = .plusLighter
+        light.fill(Path(ellipseIn: square(c, R * 0.45)), with: .radialGradient(
+            Gradient(colors: [theme.core.opacity(0.35 + 0.15 * pulse + flash * 0.5), theme.core.opacity(0)]),
+            center: c, startRadius: 0, endRadius: R * (0.22 + flash * 0.2)))
+
+        // Counter-rotating rings
+        ctx.stroke(Path(ellipseIn: square(c, R * 0.115)), with: .color(theme.core.opacity(0.55)),
+                   style: StrokeStyle(lineWidth: 0.7, dash: [1.2, 2.6], dashPhase: CGFloat(-t * 6)))
+        var ticks = Path()
+        for i in 0..<24 {
+            let a = Double(i) * 15 - t * 10
+            ticks.move(to: pt(c, R * 0.135, a))
+            ticks.addLine(to: pt(c, R * (i % 6 == 0 ? 0.155 : 0.145), a))
         }
+        ctx.stroke(ticks, with: .color(theme.core.opacity(0.45)), lineWidth: 0.5)
+
+        let ring = Path(ellipseIn: square(c, R * 0.08))
+        emit(ctx, blurs: [(2, 0.8), (5, 0.5)]) { $0.stroke(ring, with: .color(theme.core.opacity(0.95)), lineWidth: 1.1) }
+        let coreR = R * (0.045 + 0.004 * pulse)
+        let core = Path(ellipseIn: square(c, coreR))
+        let shade = GraphicsContext.Shading.radialGradient(
+            Gradient(stops: [.init(color: .white, location: 0),
+                             .init(color: theme.hot, location: 0.45),
+                             .init(color: theme.core.opacity(0.9), location: 1)]),
+            center: c, startRadius: 0, endRadius: R * 0.05)
+        emit(ctx, blurs: [(3, 1), (9, min(1, 0.7 + flash))]) { $0.fill(core, with: shade) }
     }
 
-    // MARK: - Crystal
+    // MARK: - Light
 
-    private func drawCrystal(_ ctx: inout GraphicsContext, c: CGPoint, R: CGFloat) {
-        var glass = ctx
-        glass.clip(to: Path(ellipseIn: square(c, R)))
-        glass.fill(Path(square(c, R)), with: .linearGradient(
-            Gradient(stops: [.init(color: .white.opacity(0.07), location: 0),
-                             .init(color: .white.opacity(0.02), location: 0.45),
-                             .init(color: .clear, location: 0.5)]),
-            startPoint: CGPoint(x: c.x - R, y: c.y - R), endPoint: CGPoint(x: c.x + R, y: c.y + R)))
-        glass.stroke(arc(c, R * 0.96, 200, 250), with: .color(.white.opacity(0.14)),
-                     style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+    /// Draws a shape, then adds blurred copies on top so it reads as emitted light (bloom).
+    private func emit(_ ctx: GraphicsContext, blurs: [(CGFloat, Double)] = [(2, 0.9), (6, 0.5)],
+                      _ draw: (inout GraphicsContext) -> Void) {
+        var base = ctx
+        draw(&base)
+        guard !dimmed else { return }
+        for (radius, alpha) in blurs {
+            var bloom = ctx
+            bloom.blendMode = .plusLighter
+            bloom.opacity = alpha
+            bloom.addFilter(.blur(radius: radius))
+            draw(&bloom)
+        }
     }
 
     // MARK: - Motion
 
-    /// Fraction of the distance still to travel for a spring released from rest
-    /// (1 at t = 0, settling to 0; briefly negative while it overshoots).
+    /// Fraction of the distance still to travel for a spring released from rest.
     private func springRemaining(_ t: Double, response: Double, damping z: Double) -> Double {
         guard t > 0 else { return 1 }
         guard t < 4 else { return 0 }
@@ -301,16 +314,15 @@ struct FaceRenderer {
         return exp(-z * w * t) * (cos(wd * t) + z / sqrt(1 - z * z) * sin(wd * t))
     }
 
-    /// Lume "charge" after a tap or at the top of each hour: quick rise, slow fade.
-    private func lumeLevel(minute: Int, sec: Double) -> Double {
-        func envelope(_ t: Double) -> Double {
-            guard t >= 0 && t < 2.4 else { return 0 }
-            return t < 0.25 ? t / 0.25 : exp(-(t - 0.25) * 1.6)
+    /// Progress (0...1) of the activation, from a tap or the top of each hour.
+    private func activation(minute: Int, sec: Double) -> Double? {
+        let duration = 1.8
+        if let start = tapStart {
+            let p = date.timeIntervalSince(start) / duration
+            if p >= 0 && p < 1 { return p }
         }
-        var level = 0.0
-        if let start = tapStart { level = envelope(date.timeIntervalSince(start)) }
-        if minute == 0 { level = max(level, envelope(sec)) }
-        return level
+        if minute == 0 && sec < duration { return sec / duration }
+        return nil
     }
 
     // MARK: - Helpers
@@ -326,7 +338,7 @@ struct FaceRenderer {
 
     private func arc(_ c: CGPoint, _ r: CGFloat, _ a0: Double, _ a1: Double) -> Path {
         var p = Path()
-        let steps = max(2, Int(abs(a1 - a0) / 3))
+        let steps = max(2, Int(abs(a1 - a0) / 2))
         for i in 0...steps {
             let q = pt(c, r, a0 + (a1 - a0) * Double(i) / Double(steps))
             if i == 0 { p.move(to: q) } else { p.addLine(to: q) }
@@ -334,7 +346,9 @@ struct FaceRenderer {
         return p
     }
 
-    private func rnd(_ i: Int) -> Double {
+    private func easeOut(_ x: Double) -> Double { 1 - pow(1 - x, 3) }
+
+    private static func rnd(_ i: Int) -> Double {
         let x = sin(Double(i) * 12.9898) * 43758.5453
         return x - floor(x)
     }

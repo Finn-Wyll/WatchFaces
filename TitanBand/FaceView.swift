@@ -1,8 +1,8 @@
 import SwiftUI
 import WatchKit
 
-/// Full-screen analogue face. Tap to charge the lume,
-/// turn the Digital Crown to change the ring finish.
+/// Full-screen face. Tap to fire the activation,
+/// turn the Digital Crown to change the energy colour.
 struct FaceView: View {
     @Environment(\.isLuminanceReduced) private var dimmed
     @AppStorage("themeIndex") private var themeIndex = 0
@@ -28,7 +28,7 @@ struct FaceView: View {
         .contentShape(Rectangle())
         .onTapGesture {
             tapStart = Date()
-            WKInterfaceDevice.current().play(.click)
+            WKInterfaceDevice.current().play(.start)
         }
         .focusable()
         .digitalCrownRotation(

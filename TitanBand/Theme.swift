@@ -1,27 +1,27 @@
 import SwiftUI
 
-/// A material set: lacquered hand paint plus an anodised ring finish.
+/// An energy colour set. Light-emitting parts use `core`/`hot`;
+/// the smoked-glass ring is tinted by `glass` and `trim`.
 struct Theme {
     let name: String
-    /// Hand lacquer: lit facet, shaded facet, edge highlight.
-    let primary: Color
-    let primaryShade: Color
-    let primaryEdge: Color
-    /// Anodised chapter ring: base, sheen and shadow tones.
-    let ring: Color
-    let ringLight: Color
-    let ringShade: Color
+    /// Main emissive colour (core, hands, date readout).
+    let core: Color
+    /// White-hot centre of emissive parts.
+    let hot: Color
+    /// Warm beam colour used during activation.
+    let warm: Color
+    /// Smoked-glass tint of the ring.
+    let glass: Color
+    /// Hairline and glint tint.
+    let trim: Color
 
     static let all: [Theme] = [
-        Theme(name: "SLATE",
-              primary: Color(hex: 0xFFC81A), primaryShade: Color(hex: 0xC99400), primaryEdge: Color(hex: 0xFFE98F),
-              ring: Color(hex: 0x3E3852), ringLight: Color(hex: 0x7C75A3), ringShade: Color(hex: 0x1C1827)),
-        Theme(name: "LAVENDER",
-              primary: Color(hex: 0xFFC81A), primaryShade: Color(hex: 0xC99400), primaryEdge: Color(hex: 0xFFE98F),
-              ring: Color(hex: 0x7F7BBE), ringLight: Color(hex: 0xC9C6F0), ringShade: Color(hex: 0x3F3B66)),
-        Theme(name: "GRAPHITE",
-              primary: Color(hex: 0xFF7A1F), primaryShade: Color(hex: 0xC2520A), primaryEdge: Color(hex: 0xFFC08A),
-              ring: Color(hex: 0x3A3B40), ringLight: Color(hex: 0x80828A), ringShade: Color(hex: 0x18191C)),
+        Theme(name: "SOLAR", core: Color(hex: 0xFFC21A), hot: Color(hex: 0xFFF3C4), warm: Color(hex: 0xFF8A2A),
+              glass: Color(hex: 0x0E0C14), trim: Color(hex: 0xCFC9FF)),
+        Theme(name: "PLASMA", core: Color(hex: 0x5CE1FF), hot: Color(hex: 0xE6FBFF), warm: Color(hex: 0xB48CFF),
+              glass: Color(hex: 0x0A0E14), trim: Color(hex: 0xBFE9FF)),
+        Theme(name: "EMBER", core: Color(hex: 0xFF5A3C), hot: Color(hex: 0xFFE0D6), warm: Color(hex: 0xFFB02A),
+              glass: Color(hex: 0x120B0B), trim: Color(hex: 0xFFD0C4)),
     ]
 }
 

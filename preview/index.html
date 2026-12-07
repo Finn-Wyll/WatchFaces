@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TitanBand watch face preview</title>
-<meta name="claude:search" content="A realistic analogue watch face shown on a mock Apple Watch with a lavender case and segmented armour-plate strap. A thick brushed metal ring with printed white markers surrounds a recessed black dial with yellow lacquered sword hands, a bullseye hub and a date window. Tap to make the markers and hands glow, switch ring finishes or preview always-on mode.">
+<meta name="claude:search" content="A futuristic sci-fi watch face shown on a mock Apple Watch with a lavender case and segmented armour-plate strap. A smoked-glass ring with glowing light markers surrounds a deep black dial with drifting particles, a glowing yellow energy core and floating light-shard hands. Tap to fire light beams, a lens flare and a wavefront, switch energy colours or preview always-on mode.">
 <style>
   /*
-  VOICE: realistic product shot, quiet and precise
-  IDEA: a real wrist instrument photographed against a dark red backdrop
+  VOICE: believable future hardware, precise and luminous
+  IDEA: a wrist device from the future, photographed against a dark red backdrop
   PICTURE: the watch itself, lavender case and segmented strap, face live
-  COLOUR and TYPE: maroon-black ground, periwinkle case, yellow hands; system font
-  LAYOUT: watch centred, finish and mode controls under it
+  COLOUR and TYPE: maroon-black ground, periwinkle case, emissive yellow; system mono for readouts
+  LAYOUT: watch centred, energy colour and mode controls under it
   */
   :root { color-scheme: dark; }
   * { box-sizing: border-box; min-width: 0; }
@@ -64,17 +64,17 @@
   </div>
   <div class="controls" id="themes"></div>
   <div class="controls">
-    <button id="activate">Charge lume</button>
+    <button id="activate">Activate</button>
     <button id="aod" aria-pressed="false">Always-on</button>
     <button id="reboot">Raise wrist</button>
   </div>
-  <p>Tap the screen to charge the lume. On the watch, turn the Digital Crown to change the ring finish.</p>
+  <p>Tap the screen to activate. On the watch, turn the Digital Crown to change the energy colour.</p>
 <script>
 {
 const THEMES = [
-  { name: "Slate",    primary: "#FFC81A", shade: "#C99400", edge: "#FFE98F", ring: "#3E3852", ringLight: "#7C75A3", ringShade: "#1C1827" },
-  { name: "Lavender", primary: "#FFC81A", shade: "#C99400", edge: "#FFE98F", ring: "#7F7BBE", ringLight: "#C9C6F0", ringShade: "#3F3B66" },
-  { name: "Graphite", primary: "#FF7A1F", shade: "#C2520A", edge: "#FFC08A", ring: "#3A3B40", ringLight: "#80828A", ringShade: "#18191C" },
+  { name: "Solar",  core: "#FFC21A", hot: "#FFF3C4", warm: "#FF8A2A", glass: "#0E0C14", trim: "#CFC9FF" },
+  { name: "Plasma", core: "#5CE1FF", hot: "#E6FBFF", warm: "#B48CFF", glass: "#0A0E14", trim: "#BFE9FF" },
+  { name: "Ember",  core: "#FF5A3C", hot: "#FFE0D6", warm: "#FFB02A", glass: "#120B0B", trim: "#FFD0C4" },
 ];
 const cv = document.getElementById("face"), ctx = cv.getContext("2d");
 const W = 198, H = 242; ctx.scale(2, 2);
@@ -82,179 +82,205 @@ let theme = THEMES[0], dimmed = false, wakeStart = performance.now(), tapStart =
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n>>16},${(n>>8)&255},${n&255},${Math.max(0,Math.min(1,a))})`; };
+const clamp = x => Math.min(1, Math.max(0, x));
+const easeOut = x => 1 - Math.pow(1 - x, 3);
 const rnd = i => { const x = Math.sin(i * 12.9898) * 43758.5453; return x - Math.floor(x); };
 const pt = (c, r, d) => { const a = d * Math.PI / 180; return [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]; };
 const circle = (c, r) => { const p = new Path2D(); p.arc(c[0], c[1], Math.max(0, r), 0, Math.PI * 2); return p; };
-const lin = (x0, y0, x1, y1, stops) => { const g = ctx.createLinearGradient(x0, y0, x1, y1); stops.forEach(([o, col]) => g.addColorStop(o, col)); return g; };
-
+function arcPath(c, r, a0, a1) { const p = new Path2D(); p.arc(c[0], c[1], r, a0 * Math.PI / 180, a1 * Math.PI / 180); return p; }
+function line(a, b) { const p = new Path2D(); p.moveTo(...a); p.lineTo(...b); return p; }
+function stroke(p, col, w, cap = "round") { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = cap; ctx.stroke(p); }
+// Emissive light: a sharp core plus two blurred halos added on top (bloom)
+function emit(drawFn, blurs = [[2, .9], [6, .5]]) {
+  drawFn();
+  if (dimmed) return;
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  for (const [b, a] of blurs) { ctx.filter = `blur(${b}px)`; ctx.globalAlpha = a; drawFn(); }
+  ctx.restore();
+}
 function springRemaining(t, response, z) {
   if (reduceMotion) return 0;
   if (t <= 0) return 1; if (t >= 4) return 0;
   const w = 2 * Math.PI / response, wd = w * Math.sqrt(1 - z * z);
   return Math.exp(-z * w * t) * (Math.cos(wd * t) + z / Math.sqrt(1 - z * z) * Math.sin(wd * t));
 }
-function envelope(t) { if (t < 0 || t >= 2.4) return 0; return t < .25 ? t / .25 : Math.exp(-(t - .25) * 1.6); }
-
-function withShadow(color, blur, dx, dy, fn) {
-  ctx.save(); ctx.shadowColor = color; ctx.shadowBlur = blur * 2; ctx.shadowOffsetX = dx; ctx.shadowOffsetY = dy; fn(); ctx.restore();
-}
-function withGlow(blur, fn) { ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.filter = `blur(${blur}px)`; fn(); ctx.restore(); }
-
-function markers(c, R, inner) {
-  const p = new Path2D(), mid = (R + inner) / 2, len = (R - inner) * .42, count = 16;
-  for (let i = 0; i < count * 2; i++) {
-    const a = -90 + i * 360 / (count * 2), m = new DOMMatrix();
-    const o = pt(c, mid, a); m.translateSelf(o[0], o[1]); m.rotateSelf(a + 90);
-    const local = new Path2D();
-    if (i % 2 === 0) {
-      const n = i / 2, w = R * .03;
-      if (n === 0) { local.rect(-w * 1.4, -len / 2, w, len); local.rect(w * .4, -len / 2, w, len); }
-      else { local.rect(-w / 2, -len / 2, w, len); local.rect(n % 2 === 0 ? w * .8 : -w * 1.3, -len / 2, w * .5, len * .5); }
-    } else { const d = R * .022; local.rect(-d / 2, -d / 2, d, d); }
-    p.addPath(local, m);
-  }
-  return p;
-}
-
-function blade(L, w, tail) {
-  const tip = [0, -L], sy = -L * .8;
-  const left = new Path2D(); left.moveTo(...tip); left.lineTo(-w / 2, sy); left.lineTo(-w * .32, tail); left.lineTo(0, tail); left.closePath();
-  const right = new Path2D(); right.moveTo(...tip); right.lineTo(w / 2, sy); right.lineTo(w * .32, tail); right.lineTo(0, tail); right.closePath();
-  const outline = new Path2D(); outline.moveTo(...tip); outline.lineTo(w / 2, sy); outline.lineTo(w * .32, tail); outline.lineTo(-w * .32, tail); outline.lineTo(-w / 2, sy); outline.closePath();
-  return { left, right, outline, L, tail };
-}
-
-function drawHand(c, angle, b, lift, lume) {
-  ctx.save(); ctx.translate(...c); ctx.rotate(angle * Math.PI / 180);
-  if (dimmed) { ctx.fillStyle = rgba(theme.shade, .55); ctx.fill(b.outline); ctx.restore(); return; }
-  withShadow("rgba(0,0,0,.7)", lift, lift * .6, lift, () => { ctx.fillStyle = theme.shade; ctx.fill(b.outline); });
-  ctx.fillStyle = theme.primary; ctx.fill(b.left);
-  ctx.fillStyle = theme.shade; ctx.fill(b.right);
-  ctx.strokeStyle = rgba(theme.edge, .7); ctx.lineWidth = .5; ctx.beginPath(); ctx.moveTo(0, -b.L); ctx.lineTo(0, b.tail); ctx.stroke();
-  if (lume > 0) withGlow(4, () => { ctx.fillStyle = rgba(theme.primary, .6 * lume); ctx.fill(b.outline); });
-  ctx.restore();
-}
+const PARTICLES = Array.from({ length: 46 }, (_, i) => ({ r: .14 + rnd(i) * .8, a: rnd(i + 99) * 360, v: (rnd(i + 7) - .5) * 6, s: .4 + rnd(i + 3) * .8, o: .1 + rnd(i + 5) * .35 }));
 
 function frame(now) {
   const date = new Date();
   const c = [W / 2, H / 2], R = Math.min(W, H) / 2 - 1, dialR = R * .62;
-  const minute = date.getMinutes(), hour = date.getHours() % 12;
+  const t = now / 1000;
+  const minute = date.getMinutes(), hour24 = date.getHours(), hour = hour24 % 12;
   const sec = date.getSeconds() + date.getMilliseconds() / 1000;
-  const s = dimmed ? 0 : springRemaining((now - wakeStart) / 1000, .6, .8);
-  const hourA = (hour + minute / 60 + sec / 3600) * 30 * (1 - s);
-  const minA = (minute + sec / 60) * 6 * (1 - s);
-  const secA = sec * 6 * (1 - s);
-  let lume = 0;
+  const s = dimmed ? 0 : springRemaining((now - wakeStart) / 1000, .7, .82);
+  const hourA = (hour + minute / 60 + sec / 3600) * 30 * (1 - s) - 90;
+  const minA = (minute + sec / 60) * 6 * (1 - s) - 90;
+  const secA = sec * 6 - 90;
+  let act = null;
   if (!dimmed) {
-    if (tapStart !== null) lume = envelope((now - tapStart) / 1000);
-    if (minute === 0) lume = Math.max(lume, envelope(sec));
+    if (tapStart !== null) { const p = (now - tapStart) / 1800; if (p >= 0 && p < 1) act = p; }
+    if (act === null && minute === 0 && sec < 1.8) act = sec / 1.8;
   }
-  const tl = [c[0] - R, c[1] - R], br = [c[0] + R, c[1] + R];
+  const flash = act === null ? 0 : (act < .08 ? act / .08 : Math.exp(-(act - .08) * 4));
 
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
 
-  // Dial
-  const dial = circle(c, dialR);
+  // ── Ring: smoked glass with emissive markers ──
+  const ring = new Path2D(); ring.addPath(circle(c, R)); ring.addPath(circle(c, dialR));
   if (!dimmed) {
-    const g = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], dialR);
-    g.addColorStop(0, "#14121B"); g.addColorStop(1, "#050407"); ctx.fillStyle = g; ctx.fill(dial);
-    const rays = new Path2D();
-    for (let i = 0; i < 180; i++) { rays.moveTo(...pt(c, dialR * .14, i * 2)); rays.lineTo(...pt(c, dialR * .9, i * 2)); }
-    ctx.strokeStyle = "rgba(255,255,255,.018)"; ctx.lineWidth = .5; ctx.stroke(rays);
-    const sc = [c[0] + R * .05, c[1] + R * .07], sh = ctx.createRadialGradient(sc[0], sc[1], 0, sc[0], sc[1], dialR * 1.06);
-    sh.addColorStop(.8, "rgba(0,0,0,0)"); sh.addColorStop(1, "rgba(0,0,0,.85)"); ctx.fillStyle = sh; ctx.fill(dial);
+    const g = ctx.createRadialGradient(c[0], c[1], dialR, c[0], c[1], R);
+    g.addColorStop(0, theme.glass); g.addColorStop(.55, "#05050a"); g.addColorStop(1, theme.glass);
+    ctx.fillStyle = g; ctx.fill(ring, "evenodd");
+    // faint refraction sheen in the glass, drifting slowly
+    const cg = ctx.createConicGradient((t * 4) * Math.PI / 180, c[0], c[1]);
+    cg.addColorStop(0, "rgba(255,255,255,0)"); cg.addColorStop(.12, "rgba(255,255,255,.045)"); cg.addColorStop(.25, "rgba(255,255,255,0)");
+    cg.addColorStop(.62, "rgba(255,255,255,0)"); cg.addColorStop(.7, rgba(theme.trim, .035)); cg.addColorStop(.8, "rgba(255,255,255,0)"); cg.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = cg; ctx.fill(ring, "evenodd");
   }
+  // hairlines and micro ticks
+  stroke(circle(c, R - .5), rgba(theme.trim, dimmed ? .15 : .28), .5);
+  const micro = new Path2D();
+  for (let i = 0; i < 120; i++) { const a = i * 3; micro.moveTo(...pt(c, R * .955, a)); micro.lineTo(...pt(c, R * (i % 5 ? .975 : .99), a)); }
+  stroke(micro, `rgba(255,255,255,${dimmed ? .12 : .22})`, .4, "butt");
+  stroke(circle(c, R * .9), `rgba(255,255,255,${dimmed ? .05 : .08})`, .4);
+
+  // scanner: a light that travels under the glass every 8 s
+  const scan = (t * 45) % 360 - 90;
+  // 16 emissive markers
+  for (let i = 0; i < 16; i++) {
+    const a = -90 + i * 22.5;
+    let d = Math.abs(((scan - a) % 360 + 540) % 360 - 180);
+    let lvl = dimmed ? .35 : .62 + .38 * Math.max(0, 1 - d / 25);
+    if (act !== null) { const k = (act * 2.2) * 16; lvl = Math.min(1, lvl + .8 * Math.max(0, 1 - Math.abs(k - i) / 2.5)); }
+    const inner = R * (i % 4 === 0 ? .7 : .73), outer = R * (i % 4 === 0 ? .87 : .84);
+    const bar = line(pt(c, inner, a), pt(c, outer, a));
+    emit(() => stroke(bar, `rgba(255,255,255,${lvl})`, i % 4 === 0 ? 2.2 : 1.5));
+    const dot = pt(c, R * .785, a + 11.25);
+    ctx.fillStyle = `rgba(255,255,255,${dimmed ? .2 : .32})`; ctx.fill(circle(dot, .8));
+  }
+  if (!dimmed) {
+    // scanner glint on the glass
+    emit(() => stroke(arcPath(c, R * .9, scan - 6, scan + 6), rgba(theme.trim, .35), .8), [[3, .6]]);
+  }
+
+  // inner edge: a bright hairline the dial falls away from
+  emit(() => stroke(circle(c, dialR), rgba(theme.trim, dimmed ? .25 : .55), .7), [[2, .5]]);
+
+  // ── Dial: deep void ──
+  if (!dimmed) {
+    const vg = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], dialR);
+    vg.addColorStop(0, rgba(theme.core, .07)); vg.addColorStop(.5, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.6)");
+    ctx.fillStyle = vg; ctx.fill(circle(c, dialR));
+    for (const k of [.3, .5, .72]) stroke(circle(c, dialR * k), "rgba(255,255,255,.04)", .4);
+    const grid = new Path2D();
+    for (let i = 0; i < 12; i++) { grid.moveTo(...pt(c, dialR * .2, i * 30)); grid.lineTo(...pt(c, dialR * .86, i * 30)); }
+    stroke(grid, "rgba(255,255,255,.035)", .4);
+    // drifting particles at different depths
+    ctx.save(); ctx.beginPath(); ctx.clip(circle(c, dialR - 1));
+    for (const q of PARTICLES) {
+      const p = pt(c, dialR * q.r, q.a + t * q.v);
+      ctx.fillStyle = rgba(theme.hot, q.o * (.6 + .4 * Math.sin(t * .7 + q.a)));
+      ctx.fill(circle(p, q.s * .6));
+    }
+    ctx.restore();
+  }
+  // minute track
   const track = new Path2D();
-  for (let i = 0; i < 60; i++) { const a = -90 + i * 6; track.moveTo(...pt(c, dialR * (i % 5 ? .935 : .9), a)); track.lineTo(...pt(c, dialR * .965, a)); }
-  ctx.strokeStyle = `rgba(255,255,255,${dimmed ? .2 : .38})`; ctx.lineWidth = .6; ctx.stroke(track);
+  for (let i = 0; i < 60; i++) { const a = i * 6; track.moveTo(...pt(c, dialR * (i % 5 ? .93 : .89), a)); track.lineTo(...pt(c, dialR * .96, a)); }
+  stroke(track, `rgba(255,255,255,${dimmed ? .18 : .3})`, .45, "butt");
 
-  // Date window
-  {
-    const w = R * .15, h = R * .105, x = c[0] + dialR * .64 - w / 2, y = c[1] - h / 2;
-    const fr = new Path2D(); fr.roundRect(x, y, w, h, h * .18);
-    ctx.fillStyle = dimmed ? "#2A2830" : "#E8E6EE"; ctx.fill(fr);
-    if (!dimmed) {
-      ctx.fillStyle = lin(0, y, 0, y + h * .35, [[0, "rgba(0,0,0,.45)"], [1, "rgba(0,0,0,0)"]]); ctx.fill(fr);
-      ctx.strokeStyle = theme.ringShade; ctx.lineWidth = 1.2; ctx.stroke(fr);
-    }
-    ctx.fillStyle = dimmed ? "rgba(255,255,255,.5)" : "#16141C";
-    ctx.font = `600 ${h * .72}px system-ui, -apple-system, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText(String(date.getDate()), x + w / 2, y + h / 2 + .5);
-  }
-
-  // Chapter ring
-  {
-    const ring = new Path2D(); ring.addPath(circle(c, R)); ring.addPath(circle(c, dialR));
-    if (dimmed) { ctx.fillStyle = rgba(theme.ringShade, .6); ctx.fill(ring, "evenodd"); }
-    else {
-      const cg = ctx.createConicGradient(-45 * Math.PI / 180, c[0], c[1]);
-      [theme.ring, theme.ringLight, theme.ring, theme.ringShade, theme.ring, theme.ringLight, theme.ring, theme.ringShade, theme.ring]
-        .forEach((col, i, arr) => cg.addColorStop(i / (arr.length - 1), col));
-      ctx.fillStyle = cg; ctx.fill(ring, "evenodd");
-      for (let i = 0; i < 20; i++) { ctx.strokeStyle = `rgba(255,255,255,${.012 + rnd(i) * .025})`; ctx.lineWidth = .5; ctx.stroke(circle(c, dialR + (R - dialR) * i / 20)); }
-      ctx.strokeStyle = lin(...tl, ...br, [[0, "rgba(255,255,255,.4)"], [1, "rgba(0,0,0,.5)"]]); ctx.lineWidth = 1; ctx.stroke(circle(c, R - .5));
-      ctx.strokeStyle = lin(...tl, ...br, [[0, "rgba(0,0,0,.7)"], [1, "rgba(255,255,255,.3)"]]); ctx.lineWidth = 1.2; ctx.stroke(circle(c, dialR + .6));
-    }
-    const mk = markers(c, R, dialR);
-    if (dimmed) { ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.fill(mk); }
-    else {
-      withShadow("rgba(0,0,0,.5)", .4, .4, .6, () => { ctx.fillStyle = "#EEECF3"; ctx.fill(mk); });
-      if (lume > 0) withGlow(3, () => { ctx.fillStyle = rgba("#F6F1DC", .55 * lume); ctx.fill(mk); });
-    }
-  }
-
-  // Hands
-  drawHand(c, hourA, blade(R * .4, R * .075, R * .1), 1.6, lume);
-  drawHand(c, minA, blade(R * .56, R * .055, R * .12), 2.4, lume);
+  // seconds bead running along the inner edge
   if (!dimmed) {
-    ctx.save(); ctx.translate(...c); ctx.rotate(secA * Math.PI / 180);
-    const needle = new Path2D(); needle.roundRect(-.6, -R * .6, 1.2, R * .76, .6); needle.addPath(circle([0, R * .108], R * .028));
-    withShadow("rgba(0,0,0,.6)", 2.5, 2, 3, () => { ctx.fillStyle = "#D9D7E0"; ctx.fill(needle); });
-    ctx.fillStyle = theme.primary; ctx.fillRect(-.6, -R * .6, 1.2, R * .08);
+    for (let k = 0; k < 10; k++) stroke(arcPath(c, dialR, secA - (k + 1) * 2.5, secA - k * 2.5), rgba(theme.hot, .5 * (1 - k / 10)), 1.1);
+    emit(() => { ctx.fillStyle = theme.hot; ctx.fill(circle(pt(c, dialR, secA), 1.5)); }, [[3, 1], [7, .6]]);
+  }
+
+  // ── Micro readouts ──
+  ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = `300 ${R * .085}px ui-monospace, "SF Mono", Menlo, monospace`;
+  ctx.fillStyle = `rgba(255,255,255,${dimmed ? .45 : .7})`;
+  ctx.fillText(`${String(hour24).padStart(2, "0")}:${String(minute).padStart(2, "0")}`, c[0], c[1] + dialR * .55);
+  if (!dimmed) {
+    const days = ["SUN","MON","TUE","WED","THU","FRI","SAT"];
+    ctx.font = `400 ${R * .055}px ui-monospace, "SF Mono", Menlo, monospace`;
+    ctx.fillStyle = rgba(theme.core, .75);
+    ctx.fillText(`${days[date.getDay()]} ${String(date.getDate()).padStart(2, "0")}`, c[0], c[1] - dialR * .55);
+  }
+  ctx.restore();
+
+  // ── Activation light: beams, flare, wavefront ──
+  if (act !== null) {
+    const reach = R * 2.2 * easeOut(clamp(act * 3.5)), fade = Math.pow(1 - act, 1.5);
+    const beams = [[-62, "#ffffff", .8], [-20, theme.warm, 1.6], [28, "#ffffff", .6], [121, "#ffffff", .9], [207, theme.warm, 1.3]];
+    for (const [a, col, w] of beams) {
+      const end = pt(c, reach, a - 90);
+      const g = ctx.createLinearGradient(c[0], c[1], end[0], end[1]);
+      g.addColorStop(0, rgba(col, fade)); g.addColorStop(1, rgba(col, 0));
+      emit(() => stroke(line(c, end), g, w), [[2, .8], [6, .5]]);
+    }
+    // anamorphic flare
+    const fl = ctx.createLinearGradient(c[0] - R, 0, c[0] + R, 0);
+    fl.addColorStop(0, rgba(theme.warm, 0)); fl.addColorStop(.5, rgba(theme.hot, .8 * flash)); fl.addColorStop(1, rgba(theme.warm, 0));
+    emit(() => stroke(line([c[0] - R * 1.1, c[1]], [c[0] + R * 1.1, c[1]]), fl, 1), [[3, .8]]);
+    // wavefront with chromatic fringes
+    const wr = dialR * .2 + easeOut(act) * R * 1.1, wa = (1 - act) * .7;
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    stroke(circle([c[0] - .8, c[1]], wr), `rgba(255,60,60,${wa * .6})`, .8);
+    stroke(circle([c[0] + .8, c[1]], wr), `rgba(60,160,255,${wa * .6})`, .8);
+    stroke(circle(c, wr), `rgba(255,255,255,${wa})`, .7);
     ctx.restore();
   }
 
-  // Hub
-  if (dimmed) {
-    ctx.fillStyle = rgba(theme.shade, .55); ctx.fill(circle(c, R * .06));
-    ctx.fillStyle = "#000"; ctx.fill(circle(c, R * .025));
-  } else {
-    const htl = [c[0] - R * .1, c[1] - R * .1], hbr = [c[0] + R * .1, c[1] + R * .1];
-    withShadow("rgba(0,0,0,.7)", 3, 2, 3, () => { ctx.fillStyle = lin(...htl, ...hbr, [[0, theme.ringLight], [1, theme.ringShade]]); ctx.fill(circle(c, R * .085)); });
-    ctx.fillStyle = lin(...htl, ...hbr, [[0, theme.edge], [.5, theme.primary], [1, theme.shade]]); ctx.fill(circle(c, R * .064));
-    ctx.fillStyle = "#0A090D"; ctx.fill(circle(c, R * .042));
-    const cap = ctx.createRadialGradient(c[0] - R * .008, c[1] - R * .008, 0, c[0] - R * .008, c[1] - R * .008, R * .03);
-    cap.addColorStop(0, "#fff"); cap.addColorStop(.5, "#9A98A3"); cap.addColorStop(1, "#3A3842");
-    ctx.fillStyle = cap; ctx.fill(circle(c, R * .024));
-    if (lume > 0) withGlow(5, () => { ctx.fillStyle = rgba(theme.primary, .5 * lume); ctx.fill(circle(c, R * .07)); });
+  // ── Hands: floating light shards ──
+  function shard(angle, from, to, w, col) {
+    const a = angle * Math.PI / 180, nx = -Math.sin(a), ny = Math.cos(a);
+    const b = pt(c, from, angle), tip = pt(c, to, angle);
+    const p = new Path2D(); p.moveTo(b[0] + nx * w / 2, b[1] + ny * w / 2); p.lineTo(...tip); p.lineTo(b[0] - nx * w / 2, b[1] - ny * w / 2); p.closePath();
+    if (dimmed) { stroke(p, rgba(col, .55), .8); return; }
+    const g = ctx.createLinearGradient(...b, ...tip);
+    g.addColorStop(0, rgba(col, .55)); g.addColorStop(.7, rgba(col, 1)); g.addColorStop(1, theme.hot);
+    emit(() => { ctx.fillStyle = g; ctx.fill(p); }, [[2, .9], [7, .55 + flash * .6]]);
+    // bright spine
+    stroke(line(b, tip), rgba(theme.hot, .85), .5);
+  }
+  shard(hourA, R * .13, R * .4, R * .055, theme.core);
+  shard(minA, R * .13, R * .57, R * .038, theme.core);
 
-    // Crystal reflection
-    ctx.save(); ctx.clip(circle(c, R));
-    ctx.fillStyle = lin(...tl, ...br, [[0, "rgba(255,255,255,.07)"], [.45, "rgba(255,255,255,.02)"], [.5, "rgba(255,255,255,0)"]]);
-    ctx.fillRect(tl[0], tl[1], R * 2, R * 2);
-    ctx.strokeStyle = "rgba(255,255,255,.14)"; ctx.lineWidth = 1.2; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.arc(c[0], c[1], R * .96, 200 * Math.PI / 180, 250 * Math.PI / 180); ctx.stroke();
-    ctx.restore();
+  // ── Core ──
+  if (dimmed) {
+    stroke(circle(c, R * .07), rgba(theme.core, .5), .8);
+    ctx.fillStyle = rgba(theme.core, .5); ctx.fill(circle(c, R * .025));
+  } else {
+    const pulse = .5 + .5 * Math.sin(t * 1.6);
+    const halo = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], R * (.22 + flash * .2));
+    halo.addColorStop(0, rgba(theme.core, .35 + .15 * pulse + flash * .5)); halo.addColorStop(1, rgba(theme.core, 0));
+    ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.fillStyle = halo; ctx.fill(circle(c, R * .45)); ctx.restore();
+    // rotating rings
+    ctx.save(); ctx.setLineDash([1.2, 2.6]); ctx.lineDashOffset = -t * 6;
+    stroke(circle(c, R * .115), rgba(theme.core, .55), .7, "butt"); ctx.restore();
+    const ticks = new Path2D();
+    for (let i = 0; i < 24; i++) { const a = i * 15 - t * 10; ticks.moveTo(...pt(c, R * .135, a)); ticks.lineTo(...pt(c, R * (i % 6 ? .145 : .155), a)); }
+    stroke(ticks, rgba(theme.core, .45), .5, "butt");
+    emit(() => stroke(circle(c, R * .08), rgba(theme.core, .95), 1.1), [[2, .8], [5, .5]]);
+    const core = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], R * .05);
+    core.addColorStop(0, "#fff"); core.addColorStop(.45, theme.hot); core.addColorStop(1, rgba(theme.core, .9));
+    emit(() => { ctx.fillStyle = core; ctx.fill(circle(c, R * (.045 + .004 * pulse))); }, [[3, 1], [9, .7 + flash]]);
   }
 
   requestAnimationFrame(frame);
 }
 
-// Respond on press, not release
-const charge = () => { tapStart = performance.now(); };
-cv.addEventListener("pointerdown", charge);
-document.getElementById("activate").addEventListener("click", charge);
+const ignite = () => { tapStart = performance.now(); };
+cv.addEventListener("pointerdown", ignite);
+document.getElementById("activate").addEventListener("click", ignite);
 document.getElementById("reboot").addEventListener("click", () => { wakeStart = performance.now(); });
 const aodBtn = document.getElementById("aod");
 aodBtn.addEventListener("click", () => { dimmed = !dimmed; aodBtn.setAttribute("aria-pressed", dimmed); });
 const themeBox = document.getElementById("themes");
 THEMES.forEach((th, i) => {
   const b = document.createElement("button");
-  b.textContent = th.name; b.style.setProperty("--c", th.ringLight); b.setAttribute("aria-pressed", i === 0);
-  b.addEventListener("click", () => {
-    theme = th;
-    themeBox.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
-  });
+  b.textContent = th.name; b.style.setProperty("--c", th.core); b.setAttribute("aria-pressed", i === 0);
+  b.addEventListener("click", () => { theme = th; themeBox.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); });
   themeBox.appendChild(b);
 });
 requestAnimationFrame(frame);

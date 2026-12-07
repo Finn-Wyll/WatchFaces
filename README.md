@@ -1,31 +1,34 @@
 # TitanBand
 
-A realistic analogue watch face for Apple Watch. It's a fan project inspired by the look of the
-bracelet in *Sym-Bionic Titan*: a thick metal ring with printed white markers around a recessed black dial,
-with bright yellow at the centre. The artwork is all original and drawn in code.
+A watch face for Apple Watch that looks like a device from the future. It's a fan project inspired by the
+bracelet in *Sym-Bionic Titan*: a thick ring with white markers around a deep black dial, with bright yellow
+energy at the centre. The proportions follow the reference, but the artwork is original and drawn in code.
 
 Apple doesn't allow third-party watch faces, so TitanBand is a full-screen watchOS app that you keep
 in front instead of the clock (see below).
 
 ## Features
 
-- **Proportions taken from the reference**: the chapter ring is thick, and the black dial is about 60% of
-  the ring's diameter.
-- **Anodised chapter ring** with a circular brushed finish, sheens and bevels lit from the top left, and
-  sixteen printed white glyph markers with dots between them.
-- **Recessed black dial** with a fine sunburst finish, a shadow cast by the ring, a printed minute track and a
-  date window at 3 o'clock.
-- **Lacquered yellow sword hands**: two-tone facets with a light ridge. Each hand casts a shadow that grows
-  with its height above the dial. There's a slim seconds needle with a yellow tip.
-- **Domed bullseye hub**: a metal collar, a yellow lacquer ring and a polished cap.
-- **Crystal**: a faint reflection on the glass.
-- **Motion kept restrained**:
-  - When the face appears, the hands spring from 12 to the time (critically underdamped, damping 0.8).
-  - The seconds hand sweeps smoothly.
-  - Tapping makes the markers and hands glow briefly, like charged lume, with a light haptic.
-    The same glow plays at the top of each hour.
-- **Digital Crown** changes the ring finish: SLATE, LAVENDER or GRAPHITE (with orange hands).
-- **Always-On**: the face dims to flat hands and markers, with no seconds hand.
+- **Proportions from the reference**: a thick ring, with the black dial at about 62% of its diameter and
+  sixteen evenly spaced markers.
+- **Smoked-glass ring**:
+  - The markers are emissive light bars with bloom, plus hairline micro-ticks.
+  - A faint refraction sheen drifts through the glass.
+  - A scanner light passes under the glass every 8 seconds, brightening each marker as it goes.
+- **Deep dial**: faint holographic grid lines and particles drifting at different depths give it volume. A
+  seconds bead of light runs along the dial's bright inner edge.
+- **Energy core**: a white-hot yellow core with a breathing halo and counter-rotating rings.
+- **Light-shard hands**: tapered shards of light that float clear of the core. They spring into place when
+  the face appears.
+- **Micro readouts**: a 24-hour digital time and the date in thin monospaced type.
+- **Activation** (tap the screen, or automatically at the top of every hour), with a haptic:
+  - The core flashes.
+  - Thin white beams and warm orange beams shoot out.
+  - An anamorphic lens flare streaks across the face.
+  - A wavefront with red and blue fringes expands outward.
+  - The markers fire in sequence.
+- **Digital Crown** changes the energy colour: SOLAR (yellow), PLASMA (cyan) or EMBER (red).
+- **Always-On**: the face dims to outlines, markers and the time, with no bloom or particles.
 
 ## Preview in a browser
 
