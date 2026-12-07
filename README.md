@@ -14,9 +14,10 @@ in front instead of the clock (see below).
 - **Minute ring**: 60 segments fill up through the hour. The current minute pulses.
 - **Hour ring**: 12 red plates, with the current hour glowing and a pointer that moves smoothly.
 - **Radar sweep and hex grid**: a scanning beam lights up the honeycomb background.
-- **Counter-rotating "alien script" rings** and a spinning energy vortex behind the time.
+- **Sigil core**: an open ring inside a thin outer ring, with two compass points that push out past it. During activation the gaps widen and the points extend.
+- **Higher-fidelity details**: brushed-metal bezel with hex screw heads and status LEDs, colour-fringed time digits, faint display scanlines and a vignette.
 - **Activation** (tap the screen, change theme, or automatically at the top of every hour):
-  the rings spin up, the bezel turns, shockwaves ripple out and a scan band sweeps the screen. It
+  the rings spin up, the bezel turns, energy arcs crackle out, shockwaves ripple out and a scan band sweeps the screen. It
   plays a haptic.
 - **Battery power cells** under the time.
 - **Digital Crown** cycles the themes BAND (yellow and red), TEAL, AMBER and VIOLET. Your choice is remembered.

@@ -48,7 +48,8 @@ struct FaceRenderer {
         drawCore(&ctx, c: c, R: R, t: t, spin: spin, boot: boot, pulse: pulse)
         drawText(&ctx, c: c, R: R, hour: hour, minute: minute, sec: sec,
                  weekday: comps.weekday ?? 1, day: comps.day ?? 1, alpha: textIn)
-        if let p = pulse { drawActivation(&ctx, size: size, c: c, R: R, p: p) }
+        if let p = pulse { drawActivation(&ctx, size: size, c: c, R: R, t: t, p: p) }
+        if !dimmed { drawGlass(&ctx, size: size, c: c, R: R, t: t) }
     }
 
     // MARK: - Layers
@@ -122,18 +123,38 @@ struct FaceRenderer {
         gear.closeSubpath()
         gear.addEllipse(in: CGRect(x: c.x - R * 0.88, y: c.y - R * 0.88, width: R * 1.76, height: R * 1.76))
 
-        let metal = dimmed ? theme.metal.opacity(0.35) : theme.metal.opacity(boot)
-        ctx.fill(gear, with: .color(metal), style: FillStyle(eoFill: true))
-        ctx.stroke(gear, with: .color(Color.white.opacity(0.18 * boot)), lineWidth: 0.6)
+        if dimmed {
+            ctx.fill(gear, with: .color(theme.metal.opacity(0.35)), style: FillStyle(eoFill: true))
+            return
+        }
 
-        // Rivets on every third tooth
-        if !dimmed {
-            for i in stride(from: 0, to: teeth, by: 3) {
-                let a = Double(i) * 360 / Double(teeth) + rot
-                let p = pt(c, R * 0.905, a)
-                let dot = Path(ellipseIn: CGRect(x: p.x - 1.4, y: p.y - 1.4, width: 2.8, height: 2.8))
-                ctx.fill(dot, with: .color(theme.secondary.opacity(0.9 * boot)))
-            }
+        // Brushed metal: base colour plus a conic sheen that drifts as the bezel turns
+        ctx.fill(gear, with: .color(theme.metal.opacity(boot)), style: FillStyle(eoFill: true))
+        let hi = Color.white.opacity(0.32 * boot), lo = Color.black.opacity(0.4 * boot)
+        ctx.fill(gear, with: .conicGradient(
+            Gradient(colors: [hi, .clear, lo, .clear, hi, .clear, lo, .clear, hi]),
+            center: c, angle: .degrees(-135 + rot)), style: FillStyle(eoFill: true))
+        // Light top-left edge, dark bottom-right edge
+        ctx.stroke(gear, with: .linearGradient(
+            Gradient(colors: [.white.opacity(0.5 * boot), .white.opacity(0.05), .black.opacity(0.6 * boot)]),
+            startPoint: CGPoint(x: c.x - R, y: c.y - R), endPoint: CGPoint(x: c.x + R, y: c.y + R)),
+                   lineWidth: 0.7)
+        // Recessed channel just inside the teeth
+        let ch = circle(c, R * 0.875)
+        ctx.stroke(ch, with: .color(.black.opacity(0.7 * boot)), lineWidth: 2.2)
+        ctx.stroke(circle(c, R * 0.862), with: .color(theme.primary.opacity(0.25 * boot)), lineWidth: 0.5)
+
+        // Hex screw heads on every third tooth, with a tiny status LED between them
+        for i in stride(from: 0, to: teeth, by: 3) {
+            let a = Double(i) * 360 / Double(teeth) + rot
+            let p = pt(c, R * 0.91, a)
+            ctx.fill(circle(p, 2.4), with: .radialGradient(
+                Gradient(colors: [.white.opacity(0.7 * boot), theme.metal.opacity(boot), .black.opacity(0.7 * boot)]),
+                center: CGPoint(x: p.x - 0.8, y: p.y - 0.8), startRadius: 0, endRadius: 3))
+            ctx.fill(polygon(p, 1.1, sides: 6, rotation: a), with: .color(.black.opacity(0.65 * boot)))
+            let led = pt(c, R * 0.91, a + 22.5)
+            ctx.fill(circle(led, 1.6), with: .color(theme.secondary.opacity(0.25 * boot)))
+            ctx.fill(circle(led, 0.8), with: .color(theme.secondary.opacity(0.95 * boot)))
         }
     }
 
@@ -256,42 +277,122 @@ struct FaceRenderer {
                    style: StrokeStyle(lineWidth: 1, dash: [2, 5], dashPhase: CGFloat(t * 12 + spin * 2)))
     }
 
+    /// The sigil: a thin outer ring, an open ring broken by two gaps, and two
+    /// compass points that push out through the outer ring. It drifts slowly and
+    /// opens up (gaps widen, points extend) during activation.
     private func drawCore(_ ctx: inout GraphicsContext, c: CGPoint, R: CGFloat, t: Double,
                           spin: Double, boot: Double, pulse: Double?) {
-        let r = R * 0.46
+        let rThin = R * 0.47
+        let rOpen = R * 0.41
         let breathe = 0.5 + 0.5 * sin(t * 2)
-        let hex = polygon(c, r, sides: 6, rotation: 0)
+        let open = pulse.map { sin($0 * .pi) } ?? 0          // 0 -> 1 -> 0 over the activation
+        let axis = -45 + t * 4 + spin                         // compass axis (upper-right to lower-left)
+        let gap = 34 + 50 * open                              // gap width in degrees
+        let span = 90 - gap / 2                               // each open arc runs axis ± span
+        let tipR = rThin + R * (0.075 + 0.07 * open)
+        let baseHalf = 9.0
 
         if dimmed {
-            ctx.stroke(hex, with: .color(theme.primary.opacity(0.45)), lineWidth: 1.2)
+            ctx.stroke(circle(c, rThin), with: .color(theme.primary.opacity(0.3)), lineWidth: 0.6)
+            for k in 0..<2 {
+                let a = axis + Double(k) * 180
+                ctx.stroke(arc(c, rOpen, a - span, a + span), with: .color(theme.primary.opacity(0.5)), lineWidth: 1.4)
+                ctx.stroke(needle(c, a, rOpen, tipR, baseHalf), with: .color(theme.primary.opacity(0.5)), lineWidth: 0.8)
+            }
             return
         }
 
-        // Energy vortex: two spinning crescent arcs behind the digits
-        let vortexRot = t * 90 + spin * 2
+        // Soft energy well behind everything
+        ctx.fill(circle(c, rThin), with: .radialGradient(
+            Gradient(colors: [theme.primary.opacity(0.10 + 0.06 * breathe + 0.3 * open), theme.deep.opacity(0.4), .clear]),
+            center: c, startRadius: 0, endRadius: rThin))
+
+        // Thin outer ring, with brighter hairline segments between the points
+        let thin = circle(c, rThin).trimmedPath(from: 0, to: boot)
+        ctx.stroke(thin, with: .color(theme.primary.opacity(0.35)), lineWidth: 0.6)
         for k in 0..<2 {
-            let base = vortexRot + Double(k) * 180
-            for j in 0..<6 {
-                let f = Double(j) / 6
-                let rr = r * (0.55 + 0.3 * f)
-                ctx.stroke(arc(c, rr, base + f * 40, base + f * 40 + 70),
-                           with: .color(theme.primary.opacity((0.10 + 0.06 * breathe) * (1 - f * 0.5) * boot)),
-                           style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            let a = axis + 90 + Double(k) * 180
+            glow(ctx, arc(c, rThin, a - 20, a + 20), theme.primary, 0.6, intensity: 0.7 * boot)
+        }
+        // Fine scale marks on the thin ring
+        var marks = Path()
+        for i in 0..<72 where i % 2 == 0 {
+            let a = Double(i) * 5 + axis
+            marks.move(to: pt(c, rThin - 1.5, a))
+            marks.addLine(to: pt(c, rThin - (i % 18 == 0 ? 5 : 3), a))
+        }
+        ctx.stroke(marks, with: .color(theme.primary.opacity(0.3 * boot)), lineWidth: 0.5)
+
+        // Open ring: two thick arcs with end caps
+        for k in 0..<2 {
+            let a = axis + Double(k) * 180
+            let seg = arc(c, rOpen, a - span * boot, a + span * boot)
+            glow(ctx, seg, theme.primary, 2.2, intensity: 0.75 + 0.25 * breathe, cap: .butt)
+            for e in [a - span * boot, a + span * boot] {
+                var cap = Path()
+                cap.move(to: pt(c, rOpen - 4, e))
+                cap.addLine(to: pt(c, rOpen + 4, e))
+                ctx.stroke(cap, with: .color(theme.primary.opacity(boot)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
             }
+            // Inner echo arc hugging the compass axis
+            ctx.stroke(arc(c, rOpen - R * 0.05, a - 28 * boot, a + 28 * boot),
+                       with: .color(theme.primary.opacity(0.4)), style: StrokeStyle(lineWidth: 0.8, lineCap: .round))
         }
 
-        // Inner glow fill
-        ctx.fill(hex, with: .radialGradient(
-            Gradient(colors: [theme.primary.opacity(0.12 + 0.08 * breathe), .clear]),
-            center: c, startRadius: 0, endRadius: r))
+        // Counter-rotating dotted orbit just outside the thin ring
+        var dots = Path()
+        for i in 0..<36 {
+            let p = pt(c, rThin + 4, Double(i) * 10 - t * 10)
+            dots.addEllipse(in: CGRect(x: p.x - 0.5, y: p.y - 0.5, width: 1, height: 1))
+        }
+        ctx.fill(dots, with: .color(theme.primary.opacity(0.35 * boot)))
+
+        // Compass points: split-shaded like a needle, with a hot glow at the tip
+        let reveal = clamp((boot - 0.4) / 0.6)
+        for k in 0..<2 {
+            let a = axis + Double(k) * 180
+            let tip = pt(c, tipR, a)
+            let base = pt(c, rOpen, a)
+            let left = pt(c, rOpen, a - baseHalf)
+            let right = pt(c, rOpen, a + baseHalf)
+            var halfA = Path(); halfA.addLines([base, left, tip]); halfA.closeSubpath()
+            var halfB = Path(); halfB.addLines([base, right, tip]); halfB.closeSubpath()
+            var g = ctx
+            g.addFilter(.shadow(color: theme.primary.opacity(0.8), radius: 4 + 6 * open))
+            g.fill(halfA, with: .color(theme.primary.opacity(reveal)))
+            ctx.fill(halfB, with: .color(theme.primary.opacity(0.55 * reveal)))
+            ctx.stroke(needle(c, a, rOpen, tipR, baseHalf), with: .color(.white.opacity(0.5 * reveal)), lineWidth: 0.5)
+            ctx.fill(circle(tip, 1.4 + 1.5 * open), with: .color(.white.opacity(reveal)))
+        }
+
         if let p = pulse {
-            ctx.fill(hex, with: .color(theme.primary.opacity(0.4 * (1 - p))))
+            ctx.fill(circle(c, rOpen), with: .color(theme.primary.opacity(0.3 * (1 - p))))
         }
+    }
 
-        glow(ctx, hex.trimmedPath(from: 0, to: boot), theme.primary, 1.6, intensity: 0.6 + 0.4 * breathe)
-        let inner = polygon(c, r * 0.9, sides: 6, rotation: -t * 6 - spin)
-        ctx.stroke(inner.trimmedPath(from: 0, to: boot), with: .color(theme.primary.opacity(0.25)),
-                   style: StrokeStyle(lineWidth: 0.7, dash: [6, 3]))
+    private func needle(_ c: CGPoint, _ a: Double, _ rBase: CGFloat, _ rTip: CGFloat, _ half: Double) -> Path {
+        var p = Path()
+        p.addLines([pt(c, rBase, a - half), pt(c, rTip, a), pt(c, rBase, a + half)])
+        p.closeSubpath()
+        return p
+    }
+
+    private func circle(_ c: CGPoint, _ r: CGFloat) -> Path {
+        Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+    }
+
+    /// Faint horizontal scanlines and an edge vignette for a display-glass feel.
+    private func drawGlass(_ ctx: inout GraphicsContext, size: CGSize, c: CGPoint, R: CGFloat, t: Double) {
+        var lines = Path()
+        var y: CGFloat = CGFloat((t * 8).truncatingRemainder(dividingBy: 3))
+        while y < size.height {
+            lines.addRect(CGRect(x: 0, y: y, width: size.width, height: 0.5))
+            y += 3
+        }
+        ctx.fill(lines, with: .color(.white.opacity(0.025)))
+        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .radialGradient(
+            Gradient(colors: [.clear, .clear, .black.opacity(0.55)]),
+            center: c, startRadius: 0, endRadius: max(size.width, size.height) * 0.62))
     }
 
     private func drawText(_ ctx: inout GraphicsContext, c: CGPoint, R: CGFloat, hour: Int, minute: Int,
@@ -303,12 +404,18 @@ struct FaceRenderer {
 
         var g = ctx
         g.opacity = alpha
+        let timeFont = Font.system(size: R * 0.25, weight: .semibold, design: .rounded).monospacedDigit()
+        if !dimmed {
+            // Slight colour fringing for a holographic read-out
+            g.draw(Text(time).font(timeFont).foregroundColor(theme.secondary.opacity(0.55)),
+                   at: CGPoint(x: c.x - 0.8, y: c.y), anchor: .center)
+            g.draw(Text(time).font(timeFont).foregroundColor(theme.primary.opacity(0.55)),
+                   at: CGPoint(x: c.x + 0.8, y: c.y), anchor: .center)
+        }
         var glowCtx = g
         if !dimmed { glowCtx.addFilter(.shadow(color: theme.primary.opacity(0.9), radius: 5)) }
         glowCtx.draw(
-            Text(time)
-                .font(.system(size: R * 0.27, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundColor(dimmed ? .white.opacity(0.85) : .white),
+            Text(time).font(timeFont).foregroundColor(dimmed ? .white.opacity(0.85) : .white),
             at: c, anchor: .center)
 
         let small = Font.system(size: R * 0.085, weight: .semibold, design: .rounded).monospacedDigit()
@@ -334,12 +441,26 @@ struct FaceRenderer {
         }
     }
 
-    private func drawActivation(_ ctx: inout GraphicsContext, size: CGSize, c: CGPoint, R: CGFloat, p: Double) {
+    private func drawActivation(_ ctx: inout GraphicsContext, size: CGSize, c: CGPoint, R: CGFloat, t: Double, p: Double) {
+        // Energy arcs crackling from the sigil out to the bezel
+        if p < 0.75 {
+            let seed = Int(t * 20)
+            for k in 0..<4 {
+                let a = rnd(seed * 7 + k) * 360
+                var bolt = Path()
+                for i in 0...7 {
+                    let f = Double(i) / 7
+                    let q = pt(c, R * (0.47 + 0.42 * f), a + (rnd(seed * 31 + k * 13 + i) - 0.5) * 14)
+                    if i == 0 { bolt.move(to: q) } else { bolt.addLine(to: q) }
+                }
+                glow(ctx, bolt, theme.primary, 0.8, intensity: 1 - p / 0.75)
+            }
+        }
         // Shockwaves
         for (lag, width) in [(0.0, 3.0), (0.15, 1.5)] {
             let q = clamp((p - lag) / (1 - lag))
             guard q > 0 && q < 1 else { continue }
-            let rr = R * (0.46 + q * 0.9)
+            let rr = R * (0.47 + q * 0.9)
             let ring = Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr, width: rr * 2, height: rr * 2))
             glow(ctx, ring, theme.primary, width, intensity: 1 - q)
         }

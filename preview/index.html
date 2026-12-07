@@ -74,6 +74,7 @@ function polygon(c, r, sides, rot) {
   for (let i = 0; i < sides; i++) { const q = pt(c, r, rot + i * 360 / sides); i ? p.lineTo(...q) : p.moveTo(...q); }
   p.closePath(); return p;
 }
+function poly(points) { const p = new Path2D(); points.forEach((q, i) => i ? p.lineTo(...q) : p.moveTo(...q)); p.closePath(); return p; }
 function stroke(p, color, w, cap = "round", dash = null, phase = 0) {
   ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = cap;
   ctx.setLineDash(dash || []); ctx.lineDashOffset = -phase; ctx.stroke(p); ctx.setLineDash([]);
@@ -140,9 +141,27 @@ function frame(now) {
     gear.addPath(circle(c, R * 0.88));
     ctx.fillStyle = dimmed ? rgba(theme.metal, .35) : rgba(theme.metal, boot);
     ctx.fill(gear, "evenodd");
-    stroke(gear, `rgba(255,255,255,${.18 * boot})`, 0.6);
-    if (!dimmed) for (let i = 0; i < teeth; i += 3) {
-      ctx.fillStyle = rgba(theme.secondary, .9 * boot); ctx.fill(circle(pt(c, R * 0.905, i * 360 / teeth + rot), 1.4));
+    if (!dimmed) {
+      // brushed-metal sheen
+      const cg = ctx.createConicGradient((-135 + rot) * Math.PI / 180, c[0], c[1]);
+      const hi = `rgba(255,255,255,${.32 * boot})`, lo = `rgba(0,0,0,${.4 * boot})`, z = "rgba(0,0,0,0)";
+      [hi, z, lo, z, hi, z, lo, z, hi].forEach((col, i) => cg.addColorStop(i / 8, col));
+      ctx.fillStyle = cg; ctx.fill(gear, "evenodd");
+      const eg = ctx.createLinearGradient(c[0] - R, c[1] - R, c[0] + R, c[1] + R);
+      eg.addColorStop(0, `rgba(255,255,255,${.5 * boot})`); eg.addColorStop(.5, "rgba(255,255,255,.05)"); eg.addColorStop(1, `rgba(0,0,0,${.6 * boot})`);
+      stroke(gear, eg, .7);
+      stroke(circle(c, R * .875), `rgba(0,0,0,${.7 * boot})`, 2.2);
+      stroke(circle(c, R * .862), rgba(theme.primary, .25 * boot), .5);
+      for (let i = 0; i < teeth; i += 3) {
+        const a = i * 360 / teeth + rot, p = pt(c, R * .91, a);
+        const sg = ctx.createRadialGradient(p[0] - .8, p[1] - .8, 0, p[0] - .8, p[1] - .8, 3);
+        sg.addColorStop(0, `rgba(255,255,255,${.7 * boot})`); sg.addColorStop(.5, rgba(theme.metal, boot)); sg.addColorStop(1, `rgba(0,0,0,${.7 * boot})`);
+        ctx.fillStyle = sg; ctx.fill(circle(p, 2.4));
+        ctx.fillStyle = `rgba(0,0,0,${.65 * boot})`; ctx.fill(polygon(p, 1.1, 6, a));
+        const led = pt(c, R * .91, a + 22.5);
+        ctx.fillStyle = rgba(theme.secondary, .25 * boot); ctx.fill(circle(led, 1.6));
+        ctx.fillStyle = rgba(theme.secondary, .95 * boot); ctx.fill(circle(led, .8));
+      }
     }
   }
 
@@ -212,26 +231,52 @@ function frame(now) {
     stroke(circle(c, R * 0.495), rgba(theme.secondary, .45 * boot), 1, "butt", [2, 5], t * 12 + spin * 2);
   }
 
-  // core
+  // sigil core: thin outer ring, open ring, two compass points
   {
-    const r = R * 0.46, breathe = .5 + .5 * Math.sin(t * 2), hex = polygon(c, r, 6, 0);
-    if (dimmed) stroke(hex, rgba(theme.primary, .45), 1.2);
-    else {
-      const vr = t * 90 + spin * 2;
-      for (let k = 0; k < 2; k++) for (let j = 0; j < 6; j++) {
-        const f = j / 6, base = vr + k * 180;
-        stroke(arc(c, r * (.55 + .3 * f), base + f * 40, base + f * 40 + 70), rgba(theme.primary, (.10 + .06 * breathe) * (1 - f * .5) * boot), 2);
+    const rThin = R * .47, rOpen = R * .41, breathe = .5 + .5 * Math.sin(t * 2);
+    const open = pulse !== null ? Math.sin(pulse * Math.PI) : 0;
+    const axis = -45 + t * 4 + spin, gap = 34 + 50 * open, span = 90 - gap / 2;
+    const tipR = rThin + R * (.075 + .07 * open), bh = 9;
+    const needle = a => poly([pt(c, rOpen, a - bh), pt(c, tipR, a), pt(c, rOpen, a + bh)]);
+    if (dimmed) {
+      stroke(circle(c, rThin), rgba(theme.primary, .3), .6);
+      for (let k = 0; k < 2; k++) {
+        const a = axis + k * 180;
+        stroke(arc(c, rOpen, a - span, a + span), rgba(theme.primary, .5), 1.4);
+        stroke(needle(a), rgba(theme.primary, .5), .8);
       }
-      const rg = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], r);
-      rg.addColorStop(0, rgba(theme.primary, .12 + .08 * breathe)); rg.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = rg; ctx.fill(hex);
-      if (pulse !== null) { ctx.fillStyle = rgba(theme.primary, .4 * (1 - pulse)); ctx.fill(hex); }
-      // trimmed outline during boot
-      const per = 6 * r; ctx.save();
-      ctx.setLineDash([per * boot, per]); ctx.strokeStyle = rgba(theme.primary, .6 + .4 * breathe);
-      for (const [w, a] of [[8, .12], [3.84, .3], [1.6, 1]]) { ctx.globalAlpha = a; ctx.lineWidth = w; ctx.lineCap = "round"; ctx.stroke(hex); }
-      ctx.restore();
-      stroke(polygon(c, r * .9, 6, -t * 6 - spin), rgba(theme.primary, .25 * boot), .7, "butt", [6, 3]);
+    } else {
+      const rg = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], rThin);
+      rg.addColorStop(0, rgba(theme.primary, .10 + .06 * breathe + .3 * open)); rg.addColorStop(.6, rgba(theme.deep, .4)); rg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = rg; ctx.fill(circle(c, rThin));
+      stroke(arc(c, rThin, axis, axis + 360 * boot), rgba(theme.primary, .35), .6);
+      for (let k = 0; k < 2; k++) { const a = axis + 90 + k * 180; glow(arc(c, rThin, a - 20, a + 20), theme.primary, .6, .7 * boot); }
+      const marks = new Path2D();
+      for (let i = 0; i < 72; i += 2) {
+        const a = i * 5 + axis; marks.moveTo(...pt(c, rThin - 1.5, a)); marks.lineTo(...pt(c, rThin - (i % 18 === 0 ? 5 : 3), a));
+      }
+      stroke(marks, rgba(theme.primary, .3 * boot), .5);
+      for (let k = 0; k < 2; k++) {
+        const a = axis + k * 180, s = span * boot;
+        glow(arc(c, rOpen, a - s, a + s), theme.primary, 2.2, .75 + .25 * breathe, "butt");
+        for (const e of [a - s, a + s]) {
+          const cp = new Path2D(); cp.moveTo(...pt(c, rOpen - 4, e)); cp.lineTo(...pt(c, rOpen + 4, e));
+          stroke(cp, rgba(theme.primary, boot), 1.2);
+        }
+        stroke(arc(c, rOpen - R * .05, a - 28 * boot, a + 28 * boot), rgba(theme.primary, .4), .8);
+      }
+      ctx.fillStyle = rgba(theme.primary, .35 * boot);
+      for (let i = 0; i < 36; i++) ctx.fill(circle(pt(c, rThin + 4, i * 10 - t * 10), .5));
+      const reveal = clamp((boot - .4) / .6);
+      for (let k = 0; k < 2; k++) {
+        const a = axis + k * 180, tip = pt(c, tipR, a), base = pt(c, rOpen, a);
+        ctx.save(); ctx.shadowColor = rgba(theme.primary, .8); ctx.shadowBlur = 8 + 12 * open;
+        ctx.fillStyle = rgba(theme.primary, reveal); ctx.fill(poly([base, pt(c, rOpen, a - bh), tip])); ctx.restore();
+        ctx.fillStyle = rgba(theme.primary, .55 * reveal); ctx.fill(poly([base, pt(c, rOpen, a + bh), tip]));
+        stroke(needle(a), `rgba(255,255,255,${.5 * reveal})`, .5);
+        ctx.fillStyle = `rgba(255,255,255,${reveal})`; ctx.fill(circle(tip, 1.4 + 1.5 * open));
+      }
+      if (pulse !== null) { ctx.fillStyle = rgba(theme.primary, .3 * (1 - pulse)); ctx.fill(circle(c, rOpen)); }
     }
   }
 
@@ -240,8 +285,12 @@ function frame(now) {
     ctx.save(); ctx.globalAlpha = textIn; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     const h = hour % 12 === 0 ? 12 : hour % 12;
     const time = `${h}:${String(minute).padStart(2, "0")}`;
-    ctx.font = `700 ${R * .27}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`;
-    if (!dimmed) { ctx.shadowColor = rgba(theme.primary, .9); ctx.shadowBlur = 10; }
+    ctx.font = `600 ${R * .25}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`;
+    if (!dimmed) {
+      ctx.fillStyle = rgba(theme.secondary, .55); ctx.fillText(time, c[0] - .8, c[1] + 1);
+      ctx.fillStyle = rgba(theme.primary, .55); ctx.fillText(time, c[0] + .8, c[1] + 1);
+      ctx.shadowColor = rgba(theme.primary, .9); ctx.shadowBlur = 10;
+    }
     ctx.fillStyle = dimmed ? "rgba(255,255,255,.85)" : "#fff";
     ctx.fillText(time, c[0], c[1] + 1);
     ctx.shadowBlur = 0;
@@ -264,13 +313,33 @@ function frame(now) {
 
   // activation shockwave + scan band
   if (pulse !== null) {
+    if (pulse < .75) {
+      const seed = Math.floor(t * 20);
+      for (let k = 0; k < 4; k++) {
+        const a = rnd(seed * 7 + k) * 360, bp = new Path2D();
+        for (let i = 0; i <= 7; i++) {
+          const q = pt(c, R * (.47 + .42 * i / 7), a + (rnd(seed * 31 + k * 13 + i) - .5) * 14);
+          i ? bp.lineTo(...q) : bp.moveTo(...q);
+        }
+        glow(bp, theme.primary, .8, 1 - pulse / .75);
+      }
+    }
     for (const [lag, w] of [[0, 3], [.15, 1.5]]) {
       const q = clamp((pulse - lag) / (1 - lag));
-      if (q > 0 && q < 1) glow(circle(c, R * (.46 + q * .9)), theme.primary, w, 1 - q);
+      if (q > 0 && q < 1) glow(circle(c, R * (.47 + q * .9)), theme.primary, w, 1 - q);
     }
     const y = H * easeOut(pulse), lg = ctx.createLinearGradient(0, y - 14, 0, y + 4);
     lg.addColorStop(0, "rgba(0,0,0,0)"); lg.addColorStop(.5, rgba(theme.primary, .35 * (1 - pulse))); lg.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = lg; ctx.fillRect(0, y - 14, W, 18);
+  }
+
+  // display glass: scanlines + vignette
+  if (!dimmed) {
+    ctx.fillStyle = "rgba(255,255,255,.025)";
+    for (let y = (t * 8) % 3; y < H; y += 3) ctx.fillRect(0, y, W, .5);
+    const vg = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], Math.max(W, H) * .62);
+    vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(.5, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.55)");
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
   }
 
   requestAnimationFrame(frame);
